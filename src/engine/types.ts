@@ -1,0 +1,378 @@
+export type TradingMode = 'paper' | 'live_assisted';
+
+export type AnalyzerGroupId =
+  | 'liquidity'
+  | 'volume'
+  | 'whale'
+  | 'price_prediction'
+  | 'momentum'
+  | 'holder'
+  | 'rug_pull'
+  | 'contract_security'
+  | 'social'
+  | 'manipulation'
+  | 'risk_management'
+  | 'execution';
+
+export type AnalyzerStatus = 'PASS' | 'WARN' | 'FAIL' | 'UNAVAILABLE';
+
+export interface AnalyzerResult {
+  id: string;
+  index: number;
+  name: string;
+  group: AnalyzerGroupId;
+  groupLabel: string;
+  weight: number;
+  metric: string;
+  formula: string;
+  valueLabel: string;
+  thresholdLabel: string;
+  score: number; // 0-100
+  status: AnalyzerStatus;
+  explanation: string;
+  dataSource: 'dexscreener' | 'jupiter' | 'solana_rpc' | 'risk_engine' | 'derived';
+}
+
+export interface AnalyzerGroupSummary {
+  group: AnalyzerGroupId;
+  label: string;
+  count: number;
+  passCount: number;
+  warnCount: number;
+  failCount: number;
+  unavailableCount: number;
+  averageScore: number;
+  criticalFailed: boolean;
+}
+
+export interface TokenCandidate {
+  address: string;
+  pairAddress: string;
+  dexId: string;
+  symbol: string;
+  name: string;
+  priceUsd: number;
+  liquidityUsd: number;
+  fdvUsd: number;
+  marketCapUsd: number;
+  volume5m: number;
+  volume1h: number;
+  volume6h: number;
+  volume24h: number;
+  priceChange5m: number;
+  priceChange1h: number;
+  priceChange6h: number;
+  priceChange24h: number;
+  buys5m: number;
+  sells5m: number;
+  buys1h: number;
+  sells1h: number;
+  buys24h: number;
+  sells24h: number;
+  pairCreatedAt: number; // ms epoch
+  ageMinutes: number;
+  hasTwitter: boolean;
+  hasTelegram: boolean;
+  hasWebsite: boolean;
+  boostAmount: number;
+  url: string;
+  imageUrl?: string;
+  dataOrigin: 'live_dexscreener' | 'fallback_reference';
+  // On-chain & Jupiter enrichments (optional, populated when verified)
+  onChain?: {
+    mintAuthorityRevoked: boolean | null;
+    freezeAuthorityRevoked: boolean | null;
+    decimals: number | null;
+    supply: number | null;
+    top1HolderPct: number | null;
+    top10HoldersPct: number | null;
+    largestAccountsChecked: boolean;
+    source: 'solana_rpc' | 'unavailable';
+    checkedAt: number;
+  };
+  jupiter?: {
+    sellable: boolean | null;
+    buyRouteAvailable: boolean | null;
+    sellRouteAvailable: boolean | null;
+    buyPriceImpactPct: number | null;
+    sellPriceImpactPct: number | null;
+    roundTripLossPct: number | null;
+    routeHops: number | null;
+    checkedAt: number;
+    source: 'jupiter_api' | 'estimated';
+  };
+}
+
+export interface ExecutionStepCheck {
+  step: number;
+  label: string;
+  status: 'PASS' | 'FAIL' | 'PENDING' | 'SKIP';
+  detail: string;
+}
+
+export interface EvaluatedToken {
+  token: TokenCandidate;
+  analyzers: AnalyzerResult[];
+  groupSummaries: AnalyzerGroupSummary[];
+  safetyScore: number; // 0-100
+  opportunityScore: number; // 0-100
+  compositeScore: number; // 0-100
+  verdict: 'APPROVATO' | 'OSSERVAZIONE' | 'SCARTATO';
+  criticalRisks: string[];
+  buyReasons: string[];
+  executionPipeline: ExecutionStepCheck[];
+  suggestedSizeEur: number;
+  estimatedFeesEur: number;
+  estimatedSlippagePct: number;
+  evaluatedAt: number;
+}
+
+export interface RiskConfig {
+  startingCapitalEur: number; // Default 50
+  maxSingleBuyEur: number; // Default 5
+  maxOpenPositions: number; // Default 3
+  solGasReserve: number; // Default 0.05 SOL
+  dailyLossLimitPct: number; // Default 5%
+  stopLossPct: number; // Default 15 (stored positive, applied as -15%)
+  tp1Pct: number; // Default 25
+  tp1SellShare: number; // Default 0.35
+  tp2Pct: number; // Default 50
+  tp2SellShare: number; // Default 0.35
+  tp3Pct: number; // Default 100
+  tp3SellShare: number; // Default 1.0 (remaining)
+  trailingStopActivationPct: number; // Default 20
+  trailingStopDistancePct: number; // Default 10
+  liquidityDropExitPct: number; // Default 30
+  maxSlippageBps: number; // Default 150 (1.5%)
+  priorityFeeSol: number; // Default 0.0001 SOL
+  dexFeePct: number; // Default 0.25%
+  minLiquidityUsd: number; // Default 15000
+  minSafetyScore: number; // Default 70
+  minOpportunityScore: number; // Default 62
+  maxConsecutiveApiErrors: number; // Default 5
+  solEurRate: number; // Reference/live SOL->EUR conversion
+  usdEurRate: number; // Reference/live USD->EUR conversion
+  autoTradingEnabled: boolean;
+  autoScannerEnabled: boolean;
+  mode: TradingMode;
+}
+
+export interface Position {
+  id: string;
+  mode: TradingMode;
+  tokenAddress: string;
+  symbol: string;
+  name: string;
+  pairAddress: string;
+  dexId: string;
+  entryPriceUsd: number;
+  currentPriceUsd: number;
+  peakPriceUsd: number;
+  entryLiquidityUsd: number;
+  currentLiquidityUsd: number;
+  initialInvestedEur: number;
+  remainingCostBasisEur: number;
+  initialQuantity: number;
+  remainingQuantity: number;
+  entryFeesEur: number;
+  entrySlippagePct: number;
+  openedAt: number;
+  updatedAt: number;
+  tp1Hit: boolean;
+  tp2Hit: boolean;
+  tp3Hit: boolean;
+  trailingActive: boolean;
+  realizedPnlEur: number;
+  unrealizedPnlEur: number;
+  unrealizedPnlPct: number;
+  safetyScoreAtEntry: number;
+  opportunityScoreAtEntry: number;
+  approvingGroups: string[];
+  buyReasons: string[];
+  entryIndicators: {
+    volume1h: number;
+    buys1h: number;
+    sells1h: number;
+    priceChange5m: number;
+    priceChange1h: number;
+    liquidityUsd: number;
+    ageMinutes: number;
+  };
+  txSignature?: string;
+  verifiedOnChain: boolean;
+}
+
+export interface ClosedTrade {
+  id: string;
+  positionId: string;
+  mode: TradingMode;
+  tokenAddress: string;
+  symbol: string;
+  name: string;
+  entryPriceUsd: number;
+  exitPriceUsd: number;
+  investedEur: number;
+  proceedsEur: number;
+  grossPnlEur: number;
+  totalFeesEur: number;
+  entrySlippagePct: number;
+  exitSlippagePct: number;
+  netPnlEur: number;
+  netPnlPct: number;
+  openedAt: number;
+  closedAt: number;
+  durationMinutes: number;
+  exitReason: string;
+  sellPortionLabel: string;
+  safetyScoreAtEntry: number;
+  opportunityScoreAtEntry: number;
+  approvingGroups: string[];
+  buyReasons: string[];
+  entryIndicators: Position['entryIndicators'];
+  txSignature?: string;
+  verifiedOnChain: boolean;
+}
+
+export interface PendingLiveOrder {
+  id: string;
+  tokenAddress: string;
+  symbol: string;
+  name: string;
+  side: 'BUY' | 'SELL';
+  amountEur: number;
+  amountLamports?: string;
+  expectedPriceUsd: number;
+  slippageBps: number;
+  safetyScore: number;
+  opportunityScore: number;
+  reason: string;
+  createdAt: number;
+  status: 'AWAITING_SIGNATURE' | 'CONFIRMED' | 'REJECTED' | 'FAILED';
+  txSignature?: string;
+  errorMessage?: string;
+}
+
+export interface EquityPoint {
+  timestamp: number;
+  label: string;
+  equityEur: number;
+  realizedPnlEur: number;
+  cashEur: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: number;
+  level: 'INFO' | 'WARN' | 'CRITICAL' | 'EXECUTION' | 'SECURITY';
+  category: string;
+  message: string;
+  details?: string;
+}
+
+export interface BacktestParams {
+  stopLossPct: number;
+  tp1Pct: number;
+  tp2Pct: number;
+  tp3Pct: number;
+  trailingStopDistancePct: number;
+  slippageBps: number;
+  feePct: number;
+}
+
+export interface BacktestResult {
+  params: BacktestParams;
+  totalTrades: number;
+  inSampleTrades: number;
+  outOfSampleTrades: number;
+  winRatePct: number;
+  outOfSampleWinRatePct: number;
+  netPnlEur: number;
+  outOfSampleNetPnlEur: number;
+  totalFeesAndSlippageEur: number;
+  profitFactor: number;
+  expectancyEur: number;
+  maxDrawdownPct: number;
+  avgDurationMinutes: number;
+  equityCurve: Array<{ index: number; label: string; equityEur: number; segment: 'in_sample' | 'out_of_sample' }>;
+  caveat: string;
+}
+
+export interface OperationalWalletState {
+  connectedAddress: string | null;
+  walletRole: 'operational' | 'main_readonly';
+  solBalance: number | null;
+  solEurValue: number | null;
+  tokenHoldings: Array<{
+    mint: string;
+    symbol?: string;
+    amount: number;
+    decimals: number;
+    valueUsd?: number;
+  }>;
+  recentSignatures: Array<{
+    signature: string;
+    slot: number;
+    err: unknown;
+    blockTime: number | null;
+  }>;
+  lastSyncedAt: number | null;
+  rpcSource: string;
+  syncError: string | null;
+}
+
+export interface GeminiInsight {
+  tokenAddress?: string;
+  symbol?: string;
+  generatedAt: number;
+  summary: string;
+  strengths: string[];
+  risks: string[];
+  recommendation: 'PROCEDERE_CAUTELA' | 'ATTENDERE' | 'EVITARE';
+  model: string;
+}
+
+export interface PersistedSystemState {
+  riskConfig: RiskConfig;
+  cashEur: number;
+  dayStartDate: string; // YYYY-MM-DD
+  dayStartEquityEur: number;
+  emergencyStop: boolean;
+  emergencyStopReason: string | null;
+  consecutiveApiErrors: number;
+  positions: Position[];
+  closedTrades: ClosedTrade[];
+  pendingLiveOrders: PendingLiveOrder[];
+  equityHistory: EquityPoint[];
+  auditLogs: AuditLogEntry[];
+  operationalWallet: OperationalWalletState;
+  lastScanAt: number | null;
+  lastScanOrigin: 'live_dexscreener' | 'fallback_reference' | null;
+  lastScanError: string | null;
+  stats: {
+    totalDiscovered: number;
+    totalAnalyzed: number;
+    totalRejected: number;
+    totalSelected: number;
+    scanCycles: number;
+  };
+  aiInsights: Record<string, GeminiInsight>;
+  learningReport: {
+    generatedAt: number;
+    summary: string;
+    actions: string[];
+    model: string;
+  } | null;
+  verificationFlags: {
+    realPhantomConnected: boolean;
+    realBalanceRead: boolean;
+    realScannerVerified: boolean;
+    realTokenAnalyzed: boolean;
+    rugDetectionTested: boolean;
+    paperTradeSimulated: boolean;
+    liveTestSwapAuthorized: boolean;
+    onChainBuyConfirmed: boolean;
+    onChainSellConfirmed: boolean;
+    netProfitCalculated: boolean;
+    emergencyStopTested: boolean;
+  };
+}

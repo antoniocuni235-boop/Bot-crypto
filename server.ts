@@ -1,0 +1,1006 @@
+import 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { GoogleGenAI } from '@google/genai';
+import {
+  EvaluatedToken,
+  GeminiInsight,
+  PersistedSystemState,
+  RiskConfig,
+  TokenCandidate,
+} from './src/engine/types';
+import {
+  calculateSafeOrderSizeEur,
+  checkGlobalRiskGates,
+  computeDailyLossPct,
+  evaluateTokenCandidate,
+} from './src/engine/risk';
+import {
+  evaluateAutoSellSignal,
+  executePaperSell,
+  openPaperPosition,
+  refreshPositionMarket,
+} from './src/engine/positions';
+import { runStrategyBacktest } from './src/engine/backtest';
+import { appendAuditLog, createInitialState, getTodayKey, loadState, saveState } from './src/server/store';
+import {
+  SOL_MINT,
+  buildJupiterSwapTransaction,
+  discoverSolanaCandidates,
+  enrichTokenOnChain,
+  fetchJupiterQuote,
+  fetchLiveSolRates,
+  fetchPricesForMints,
+  solanaRpcCall,
+  syncWalletOnChain,
+  verifyJupiterRoundTrip,
+} from './src/server/solanaServices';
+
+const app = express();
+app.use(express.json({ limit: '2mb' }));
+
+const PORT = Number(process.env.PORT ?? 3000);
+const aiClient = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    })
+  : null;
+
+let state: PersistedSystemState = loadState();
+let latestEvaluated: EvaluatedToken[] = [];
+let scanInFlight = false;
+
+function computePortfolioMetrics() {
+  const openValueEur = state.positions.reduce((sum, p) => sum + p.remainingCostBasisEur + p.unrealizedPnlEur, 0);
+  const investedEur = state.positions.reduce((sum, p) => sum + p.remainingCostBasisEur, 0);
+  const equityEur = Math.max(0, state.cashEur + openValueEur);
+  const realizedPnlEur = state.closedTrades.reduce((s, t) => s + t.netPnlEur, 0);
+  const unrealizedPnlEur = state.positions.reduce((s, p) => s + p.unrealizedPnlEur, 0);
+  const totalNetPnlEur = realizedPnlEur + unrealizedPnlEur;
+  const totalFeesEur = state.closedTrades.reduce((s, t) => s + t.totalFeesEur, 0) +
+    state.positions.reduce((s, p) => s + p.entryFeesEur, 0);
+
+  const wins = state.closedTrades.filter((t) => t.netPnlEur > 0).length;
+  const winRatePct = state.closedTrades.length > 0 ? (wins / state.closedTrades.length) * 100 : 0;
+
+  let peak = state.riskConfig.startingCapitalEur;
+  let maxDrawdownPct = 0;
+  for (const pt of state.equityHistory) {
+    peak = Math.max(peak, pt.equityEur);
+    const dd = peak > 0 ? ((peak - pt.equityEur) / peak) * 100 : 0;
+    maxDrawdownPct = Math.max(maxDrawdownPct, dd);
+  }
+
+  const now = Date.now();
+  const dayMs = 86400000;
+  const dailyPnlEur = state.closedTrades.filter((t) => now - t.closedAt <= dayMs).reduce((s, t) => s + t.netPnlEur, 0);
+  const weeklyPnlEur = state.closedTrades.filter((t) => now - t.closedAt <= dayMs * 7).reduce((s, t) => s + t.netPnlEur, 0);
+  const monthlyPnlEur = state.closedTrades.filter((t) => now - t.closedAt <= dayMs * 30).reduce((s, t) => s + t.netPnlEur, 0);
+
+  return {
+    cashEur: round2(state.cashEur),
+    investedEur: round2(investedEur),
+    openValueEur: round2(openValueEur),
+    equityEur: round2(equityEur),
+    realizedPnlEur: round2(realizedPnlEur),
+    unrealizedPnlEur: round2(unrealizedPnlEur),
+    totalNetPnlEur: round2(totalNetPnlEur),
+    totalFeesEur: round2(totalFeesEur),
+    winRatePct: round2(winRatePct),
+    maxDrawdownPct: round2(maxDrawdownPct),
+    dailyLossPct: round2(computeDailyLossPct(state.dayStartEquityEur, equityEur)),
+    dailyPnlEur: round2(dailyPnlEur),
+    weeklyPnlEur: round2(weeklyPnlEur),
+    monthlyPnlEur: round2(monthlyPnlEur),
+  };
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function recordEquitySnapshot() {
+  const m = computePortfolioMetrics();
+  const now = Date.now();
+  state.equityHistory.push({
+    timestamp: now,
+    label: new Date(now).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    equityEur: m.equityEur,
+    realizedPnlEur: m.realizedPnlEur,
+    cashEur: m.cashEur,
+  });
+  if (state.equityHistory.length > 120) {
+    state.equityHistory = state.equityHistory.slice(-120);
+  }
+}
+
+function rollDayIfNeeded() {
+  const today = getTodayKey();
+  if (state.dayStartDate !== today) {
+    const m = computePortfolioMetrics();
+    state.dayStartDate = today;
+    state.dayStartEquityEur = m.equityEur;
+    appendAuditLog(state, 'INFO', 'Rischio', `Nuova giornata contabile (${today}): equity di riferimento €${m.equityEur.toFixed(2)}.`);
+  }
+}
+
+function getRiskCtx() {
+  const m = computePortfolioMetrics();
+  return {
+    config: state.riskConfig,
+    cashEur: state.cashEur,
+    dayStartEquityEur: state.dayStartEquityEur,
+    currentEquityEur: m.equityEur,
+    openPositions: state.positions,
+    emergencyStop: state.emergencyStop,
+    consecutiveApiErrors: state.consecutiveApiErrors,
+    operationalSolBalance: state.operationalWallet.solBalance,
+  };
+}
+
+async function runScanCycle(reason = 'auto'): Promise<{
+  evaluated: EvaluatedToken[];
+  origin: 'live_dexscreener' | 'fallback_reference';
+  error: string | null;
+}> {
+  if (scanInFlight) {
+    return {
+      evaluated: latestEvaluated,
+      origin: state.lastScanOrigin ?? 'live_dexscreener',
+      error: null,
+    };
+  }
+  scanInFlight = true;
+  try {
+    rollDayIfNeeded();
+
+    const liveRates = await fetchLiveSolRates();
+    if (liveRates) {
+      state.riskConfig.solEurRate = round2(liveRates.solEur);
+      state.riskConfig.usdEurRate = Math.round(liveRates.usdEur * 10000) / 10000;
+    }
+
+    const discovery = await discoverSolanaCandidates();
+    state.lastScanAt = Date.now();
+    state.lastScanOrigin = discovery.origin;
+    state.lastScanError = discovery.error;
+    state.stats.scanCycles += 1;
+
+    if (discovery.origin === 'live_dexscreener') {
+      state.consecutiveApiErrors = 0;
+      state.verificationFlags.realScannerVerified = true;
+      state.verificationFlags.realTokenAnalyzed = true;
+    } else {
+      state.consecutiveApiErrors += 1;
+      if (state.consecutiveApiErrors >= state.riskConfig.maxConsecutiveApiErrors && !state.emergencyStop) {
+        state.emergencyStop = true;
+        state.emergencyStopReason = `Auto-stop anomalie API dopo ${state.consecutiveApiErrors} errori consecutivi.`;
+        appendAuditLog(state, 'CRITICAL', 'Sicurezza', state.emergencyStopReason);
+      }
+    }
+
+    // Enrich top 4 live candidates with real Solana RPC + Jupiter round-trip quotes
+    const enrichedTokens: TokenCandidate[] = [...discovery.tokens];
+    if (discovery.origin === 'live_dexscreener') {
+      const topToVerify = enrichedTokens.slice(0, 4);
+      await Promise.allSettled(
+        topToVerify.map(async (tok, idx) => {
+          const [onChain, jup] = await Promise.all([
+            enrichTokenOnChain(tok),
+            verifyJupiterRoundTrip(tok.address, '35000000', state.riskConfig.maxSlippageBps),
+          ]);
+          enrichedTokens[idx] = { ...tok, onChain, jupiter: jup };
+        })
+      );
+    }
+
+    // Evaluate all candidates across all 100 analyzers
+    const evaluated = enrichedTokens
+      .map((t) => evaluateTokenCandidate(t, getRiskCtx()))
+      .sort((a, b) => b.compositeScore - a.compositeScore);
+
+    latestEvaluated = evaluated;
+
+    const approvedCount = evaluated.filter((e) => e.verdict === 'APPROVATO').length;
+    const rejectedCount = evaluated.filter((e) => e.verdict === 'SCARTATO').length;
+    if (rejectedCount > 0) state.verificationFlags.rugDetectionTested = true;
+
+    state.stats.totalDiscovered += evaluated.length;
+    state.stats.totalAnalyzed += evaluated.length;
+    state.stats.totalRejected += rejectedCount;
+    state.stats.totalSelected += approvedCount;
+
+    // Update open positions with latest market prices & evaluate auto-sell rules
+    if (state.positions.length > 0) {
+      const priceMap = await fetchPricesForMints(state.positions.map((p) => p.tokenAddress));
+      const candidateByMint = new Map(enrichedTokens.map((t) => [t.address, t]));
+      const nextPositions = [];
+
+      for (const pos of state.positions) {
+        const live = priceMap.get(pos.tokenAddress);
+        const latestTok = candidateByMint.get(pos.tokenAddress);
+        const updated = refreshPositionMarket(
+          pos,
+          live?.priceUsd ?? latestTok?.priceUsd ?? pos.currentPriceUsd,
+          live?.liquidityUsd ?? latestTok?.liquidityUsd ?? pos.currentLiquidityUsd,
+          state.riskConfig
+        );
+
+        if (state.emergencyStop) {
+          nextPositions.push(updated);
+          continue;
+        }
+
+        const sellSignal = evaluateAutoSellSignal(updated, state.riskConfig, latestTok);
+        // CRITICAL: Protective exits (SL, TP, Trailing, Liquidity Drop, Rug Alert) MUST ALWAYS run
+        // whenever Emergency Stop is off — even if Auto-Buy is paused!
+        if (sellSignal.shouldSell && pos.mode === 'paper') {
+          const { updatedPosition, closedTrade, proceedsEur } = executePaperSell(
+            updated,
+            sellSignal,
+            state.riskConfig
+          );
+          state.cashEur += proceedsEur;
+          state.closedTrades.unshift(closedTrade);
+          state.verificationFlags.netProfitCalculated = true;
+          state.verificationFlags.paperTradeSimulated = true;
+          appendAuditLog(
+            state,
+            'EXECUTION',
+            `Auto-Sell (${sellSignal.label})`,
+            `${closedTrade.symbol} venduto (${closedTrade.sellPortionLabel}) · Net ${closedTrade.netPnlEur >= 0 ? '+' : ''}€${closedTrade.netPnlEur.toFixed(2)}`,
+            sellSignal.reason
+          );
+          if (updatedPosition) nextPositions.push(updatedPosition);
+        } else if (sellSignal.shouldSell && pos.mode === 'live_assisted') {
+          const existingPending = state.pendingLiveOrders.some(
+            (o) => o.tokenAddress === pos.tokenAddress && o.side === 'SELL' && o.status === 'AWAITING_SIGNATURE'
+          );
+          if (!existingPending) {
+            state.pendingLiveOrders.unshift({
+              id: `ord_${Date.now()}_${pos.symbol}`,
+              tokenAddress: pos.tokenAddress,
+              symbol: pos.symbol,
+              name: pos.name,
+              side: 'SELL',
+              amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
+              expectedPriceUsd: updated.currentPriceUsd,
+              slippageBps: state.riskConfig.maxSlippageBps,
+              safetyScore: updated.safetyScoreAtEntry,
+              opportunityScore: updated.opportunityScoreAtEntry,
+              reason: sellSignal.reason,
+              createdAt: Date.now(),
+              status: 'AWAITING_SIGNATURE',
+            });
+            appendAuditLog(state, 'WARN', 'Live Sell Alert', `Richiesta firma Phantom per vendere ${pos.symbol}: ${sellSignal.reason}`);
+          }
+          nextPositions.push(updated);
+        } else {
+          nextPositions.push(updated);
+        }
+      }
+      state.positions = nextPositions;
+    }
+
+    // Check daily loss limit after mark-to-market update
+    const metricsAfterMtM = computePortfolioMetrics();
+    const dailyLoss = computeDailyLossPct(state.dayStartEquityEur, metricsAfterMtM.equityEur);
+    if (dailyLoss >= state.riskConfig.dailyLossLimitPct && !state.emergencyStop) {
+      state.emergencyStop = true;
+      state.emergencyStopReason = `Limite perdita giornaliera superato (${dailyLoss.toFixed(2)}% ≥ ${state.riskConfig.dailyLossLimitPct}%). Bot fermato automaticamente.`;
+      appendAuditLog(state, 'CRITICAL', 'Risk Stop', state.emergencyStopReason);
+    }
+
+    // Auto-Buy Pipeline (instant in Paper mode; queued for Phantom signature in Live mode)
+    if (!state.emergencyStop && state.riskConfig.autoTradingEnabled && reason !== 'init_only') {
+      const ctx = getRiskCtx();
+      const gate = checkGlobalRiskGates(ctx);
+      if (gate.allowed) {
+        const twoHoursMs = 2 * 60 * 60 * 1000;
+        const nowTs = Date.now();
+        const candidatesToBuy = evaluated.filter((e) => {
+          if (e.verdict !== 'APPROVATO' || e.token.dataOrigin !== 'live_dexscreener') return false;
+          if (state.positions.some((p) => p.tokenAddress === e.token.address)) return false;
+          // 2-hour cooldown after a losing exit on the same token
+          const recentLoss = state.closedTrades.some(
+            (t) =>
+              t.tokenAddress === e.token.address &&
+              t.netPnlEur < 0 &&
+              nowTs - t.closedAt < twoHoursMs
+          );
+          return !recentLoss;
+        });
+        if (candidatesToBuy.length > 0) {
+          const top = candidatesToBuy[0];
+          const sizeEur = calculateSafeOrderSizeEur(ctx, top.safetyScore);
+          if (sizeEur >= 1) {
+            if (state.riskConfig.mode === 'paper') {
+              const pos = openPaperPosition(top, sizeEur, state.riskConfig);
+              state.cashEur = Math.max(0, state.cashEur - sizeEur);
+              state.positions.unshift(pos);
+              state.verificationFlags.paperTradeSimulated = true;
+              appendAuditLog(
+                state,
+                'EXECUTION',
+                'Auto-Buy (Paper)',
+                `Acquistato ${pos.symbol} per €${sizeEur.toFixed(2)} @ $${pos.entryPriceUsd.toPrecision(5)} (Sicurezza ${top.safetyScore}, Opp ${top.opportunityScore})`,
+                top.buyReasons.join(' · ')
+              );
+            } else {
+              const exists = state.pendingLiveOrders.some(
+                (o) => o.tokenAddress === top.token.address && o.side === 'BUY' && o.status === 'AWAITING_SIGNATURE'
+              );
+              if (!exists) {
+                const lamports = Math.round((sizeEur / Math.max(state.riskConfig.solEurRate, 1)) * 1e9);
+                state.pendingLiveOrders.unshift({
+                  id: `ord_${Date.now()}_${top.token.symbol}`,
+                  tokenAddress: top.token.address,
+                  symbol: top.token.symbol,
+                  name: top.token.name,
+                  side: 'BUY',
+                  amountEur: sizeEur,
+                  amountLamports: String(lamports),
+                  expectedPriceUsd: top.token.priceUsd,
+                  slippageBps: state.riskConfig.maxSlippageBps,
+                  safetyScore: top.safetyScore,
+                  opportunityScore: top.opportunityScore,
+                  reason: `Approvato da ${top.buyReasons.slice(0, 2).join(', ')}`,
+                  createdAt: Date.now(),
+                  status: 'AWAITING_SIGNATURE',
+                });
+                appendAuditLog(
+                  state,
+                  'WARN',
+                  'Live Buy Queued',
+                  `Opportunità live ${top.token.symbol} (€${sizeEur.toFixed(2)}) in attesa di firma Phantom autorizzata.`
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+
+    recordEquitySnapshot();
+    saveState(state);
+    return { evaluated, origin: discovery.origin, error: discovery.error };
+  } finally {
+    scanInFlight = false;
+  }
+}
+
+let monitorInFlight = false;
+async function monitorOpenPositionsOnly(): Promise<void> {
+  if (monitorInFlight || scanInFlight || state.emergencyStop || state.positions.length === 0) return;
+  monitorInFlight = true;
+  try {
+    const priceMap = await fetchPricesForMints(state.positions.map((p) => p.tokenAddress));
+    if (priceMap.size === 0) return;
+    const candidateByMint = new Map(latestEvaluated.map((e) => [e.token.address, e.token]));
+    let changed = false;
+    const nextPositions = [];
+
+    for (const pos of state.positions) {
+      const live = priceMap.get(pos.tokenAddress);
+      const latestTok = candidateByMint.get(pos.tokenAddress);
+      const updated = refreshPositionMarket(
+        pos,
+        live?.priceUsd ?? latestTok?.priceUsd ?? pos.currentPriceUsd,
+        live?.liquidityUsd ?? latestTok?.liquidityUsd ?? pos.currentLiquidityUsd,
+        state.riskConfig
+      );
+      if (live) changed = true;
+
+      const sellSignal = evaluateAutoSellSignal(updated, state.riskConfig, latestTok);
+      if (sellSignal.shouldSell && pos.mode === 'paper') {
+        const { updatedPosition, closedTrade, proceedsEur } = executePaperSell(
+          updated,
+          sellSignal,
+          state.riskConfig
+        );
+        state.cashEur += proceedsEur;
+        state.closedTrades.unshift(closedTrade);
+        state.verificationFlags.netProfitCalculated = true;
+        state.verificationFlags.paperTradeSimulated = true;
+        appendAuditLog(
+          state,
+          'EXECUTION',
+          `Auto-Sell Fast (${sellSignal.label})`,
+          `${closedTrade.symbol} venduto (${closedTrade.sellPortionLabel}) · Net ${closedTrade.netPnlEur >= 0 ? '+' : ''}€${closedTrade.netPnlEur.toFixed(2)}`,
+          sellSignal.reason
+        );
+        changed = true;
+        if (updatedPosition) nextPositions.push(updatedPosition);
+      } else {
+        nextPositions.push(updated);
+      }
+    }
+
+    if (changed) {
+      state.positions = nextPositions;
+      const metricsAfterMtM = computePortfolioMetrics();
+      const dailyLoss = computeDailyLossPct(state.dayStartEquityEur, metricsAfterMtM.equityEur);
+      if (dailyLoss >= state.riskConfig.dailyLossLimitPct && !state.emergencyStop) {
+        state.emergencyStop = true;
+        state.emergencyStopReason = `Limite perdita giornaliera superato (${dailyLoss.toFixed(2)}% ≥ ${state.riskConfig.dailyLossLimitPct}%). Bot fermato automaticamente.`;
+        appendAuditLog(state, 'CRITICAL', 'Risk Stop', state.emergencyStopReason);
+      }
+      recordEquitySnapshot();
+      saveState(state);
+    }
+  } finally {
+    monitorInFlight = false;
+  }
+}
+
+function summarizeEvaluated(item: EvaluatedToken): EvaluatedToken {
+  return {
+    ...item,
+    analyzers: [],
+  };
+}
+
+// ================================= API ROUTES =================================
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    status: 'ready',
+    uptimeSec: Math.round(process.uptime()),
+    scanCycles: state.stats.scanCycles,
+    tokensLoaded: latestEvaluated.length,
+  });
+});
+
+app.get('/api/state', (_req, res) => {
+  res.json({
+    state,
+    metrics: computePortfolioMetrics(),
+    evaluatedCount: latestEvaluated.length,
+    evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
+    geminiAvailable: Boolean(aiClient),
+  });
+});
+
+app.get('/api/scanner/token/:mint', (req, res) => {
+  const mint = String(req.params.mint || '').trim();
+  const found = latestEvaluated.find((e) => e.token.address === mint);
+  if (!found) {
+    res.status(404).json({ ok: false, error: 'Token non trovato nello scanner attivo.' });
+    return;
+  }
+  res.json({ ok: true, evaluated: found });
+});
+
+app.post('/api/scanner/scan', async (_req, res) => {
+  try {
+    const result = await runScanCycle('manual');
+    res.json({
+      ok: true,
+      origin: result.origin,
+      error: result.error,
+      evaluatedTokens: result.evaluated.map(summarizeEvaluated),
+      state,
+      metrics: computePortfolioMetrics(),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore scansione' });
+  }
+});
+
+app.post('/api/scanner/enrich/:mint', async (req, res) => {
+  try {
+    const mint = String(req.params.mint || '').trim();
+    const target = latestEvaluated.find((e) => e.token.address === mint);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'Token non trovato nello scanner attivo.' });
+      return;
+    }
+    const [onChain, jupiter] = await Promise.all([
+      enrichTokenOnChain(target.token),
+      verifyJupiterRoundTrip(mint, '35000000', state.riskConfig.maxSlippageBps),
+    ]);
+    const updatedToken: TokenCandidate = { ...target.token, onChain, jupiter };
+    const reevaluated = evaluateTokenCandidate(updatedToken, getRiskCtx());
+    latestEvaluated = latestEvaluated.map((e) => (e.token.address === mint ? reevaluated : e));
+    appendAuditLog(
+      state,
+      'INFO',
+      'Verifica On-Chain',
+      `Controllo approfondito ${target.token.symbol}: mint ${onChain?.mintAuthorityRevoked === true ? 'revocata' : onChain?.mintAuthorityRevoked === false ? 'ATTIVA' : 'N/D'} · Jupiter sell ${jupiter?.sellable === true ? 'OK' : jupiter?.sellable === false ? 'BLOCCATA' : 'N/D'}`
+    );
+    saveState(state);
+    res.json({ ok: true, evaluated: reevaluated, state });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore verifica on-chain' });
+  }
+});
+
+app.post('/api/trade/paper-buy', (req, res) => {
+  const { tokenAddress, amountEur } = req.body ?? {};
+  if (state.emergencyStop) {
+    res.status(400).json({ ok: false, error: 'EMERGENCY STOP attivo. Disattivare il blocco prima di operare.' });
+    return;
+  }
+  const evaluated = latestEvaluated.find((e) => e.token.address === tokenAddress);
+  if (!evaluated) {
+    res.status(404).json({ ok: false, error: 'Token non trovato nello scanner.' });
+    return;
+  }
+  const gate = checkGlobalRiskGates(getRiskCtx());
+  if (!gate.allowed) {
+    res.status(400).json({ ok: false, error: gate.reasons[0] });
+    return;
+  }
+  const requested = Number(amountEur ?? evaluated.suggestedSizeEur);
+  const safeSize = Math.min(requested, state.riskConfig.maxSingleBuyEur, state.cashEur);
+  if (!Number.isFinite(safeSize) || safeSize < 1) {
+    res.status(400).json({ ok: false, error: 'Importo non valido o capitale insufficiente (min €1).' });
+    return;
+  }
+  if (evaluated.token.onChain?.freezeAuthorityRevoked === false || evaluated.token.jupiter?.sellable === false) {
+    res.status(400).json({ ok: false, error: 'Acquisto bloccato dai controlli di sicurezza anti-rug.' });
+    return;
+  }
+  if (state.positions.some((p) => p.tokenAddress === tokenAddress)) {
+    res.status(400).json({ ok: false, error: 'Posizione già aperta su questo token.' });
+    return;
+  }
+
+  const pos = openPaperPosition(evaluated, safeSize, state.riskConfig);
+  state.cashEur = Math.max(0, state.cashEur - safeSize);
+  state.positions.unshift(pos);
+  state.verificationFlags.paperTradeSimulated = true;
+  appendAuditLog(
+    state,
+    'EXECUTION',
+    'Paper Buy Manuale',
+    `Acquistato ${pos.symbol} per €${safeSize.toFixed(2)} @ $${pos.entryPriceUsd.toPrecision(5)} (Fee €${pos.entryFeesEur.toFixed(3)}, Slippage ${pos.entrySlippagePct.toFixed(2)}%)`
+  );
+  recordEquitySnapshot();
+  saveState(state);
+  res.json({ ok: true, position: pos, state, metrics: computePortfolioMetrics() });
+});
+
+app.post('/api/trade/paper-sell', (req, res) => {
+  const { positionId, fraction } = req.body ?? {};
+  const idx = state.positions.findIndex((p) => p.id === positionId);
+  if (idx === -1) {
+    res.status(404).json({ ok: false, error: 'Posizione non trovata.' });
+    return;
+  }
+  const pos = state.positions[idx];
+  const f = Math.max(0.1, Math.min(1, Number(fraction ?? 1)));
+  const { updatedPosition, closedTrade, proceedsEur } = executePaperSell(
+    pos,
+    { shouldSell: true, fractionToSell: f, label: 'MANUAL', reason: `Vendita manuale (${Math.round(f * 100)}%)` },
+    state.riskConfig
+  );
+  state.cashEur += proceedsEur;
+  if (updatedPosition) {
+    state.positions[idx] = updatedPosition;
+  } else {
+    state.positions.splice(idx, 1);
+  }
+  state.closedTrades.unshift(closedTrade);
+  state.verificationFlags.netProfitCalculated = true;
+  state.verificationFlags.paperTradeSimulated = true;
+  appendAuditLog(
+    state,
+    'EXECUTION',
+    'Paper Sell Manuale',
+    `${closedTrade.symbol} venduto (${closedTrade.sellPortionLabel}) · Net ${closedTrade.netPnlEur >= 0 ? '+' : ''}€${closedTrade.netPnlEur.toFixed(2)}`
+  );
+  recordEquitySnapshot();
+  saveState(state);
+  res.json({ ok: true, closedTrade, state, metrics: computePortfolioMetrics() });
+});
+
+app.post('/api/config', (req, res) => {
+  const patch = req.body as Partial<RiskConfig>;
+  const safePatch: Partial<RiskConfig> = {};
+  const numericBounds: Array<[keyof RiskConfig, number, number]> = [
+    ['startingCapitalEur', 10, 10000],
+    ['maxSingleBuyEur', 1, 500],
+    ['maxOpenPositions', 1, 10],
+    ['solGasReserve', 0.01, 5],
+    ['dailyLossLimitPct', 1, 25],
+    ['stopLossPct', 3, 50],
+    ['tp1Pct', 5, 200],
+    ['tp1SellShare', 0.1, 0.9],
+    ['tp2Pct', 10, 400],
+    ['tp2SellShare', 0.1, 0.9],
+    ['tp3Pct', 20, 1000],
+    ['trailingStopActivationPct', 5, 100],
+    ['trailingStopDistancePct', 2, 40],
+    ['liquidityDropExitPct', 10, 70],
+    ['maxSlippageBps', 25, 500],
+    ['priorityFeeSol', 0.00001, 0.01],
+    ['minLiquidityUsd', 3000, 1000000],
+    ['minSafetyScore', 40, 95],
+    ['minOpportunityScore', 30, 95],
+  ];
+  for (const [k, min, max] of numericBounds) {
+    if (patch[k] !== undefined) {
+      const n = Number(patch[k]);
+      if (Number.isFinite(n)) {
+        (safePatch as Record<string, number>)[k] = Math.max(min, Math.min(max, n));
+      }
+    }
+  }
+  if (typeof patch.autoTradingEnabled === 'boolean') safePatch.autoTradingEnabled = patch.autoTradingEnabled;
+  if (typeof patch.autoScannerEnabled === 'boolean') safePatch.autoScannerEnabled = patch.autoScannerEnabled;
+  if (patch.mode === 'paper' || patch.mode === 'live_assisted') safePatch.mode = patch.mode;
+
+  state.riskConfig = { ...state.riskConfig, ...safePatch };
+  appendAuditLog(state, 'SECURITY', 'Configurazione Rischio', 'Parametri di rischio aggiornati dal proprietario.', JSON.stringify(safePatch));
+  saveState(state);
+  res.json({ ok: true, state, metrics: computePortfolioMetrics() });
+});
+
+app.post('/api/control/emergency-stop', (req, res) => {
+  const active = Boolean(req.body?.active);
+  const reason = String(req.body?.reason ?? (active ? 'Blocco manuale di emergenza attivato dal proprietario.' : 'Sistema riarmato manualmente dopo verifica.'));
+  state.emergencyStop = active;
+  state.emergencyStopReason = active ? reason : null;
+  if (active) {
+    state.riskConfig.autoTradingEnabled = false;
+    state.pendingLiveOrders = state.pendingLiveOrders.map((o) =>
+      o.status === 'AWAITING_SIGNATURE' ? { ...o, status: 'REJECTED', errorMessage: 'Annullato da EMERGENCY STOP' } : o
+    );
+    state.verificationFlags.emergencyStopTested = true;
+    appendAuditLog(state, 'CRITICAL', 'EMERGENCY STOP', reason);
+  } else {
+    state.consecutiveApiErrors = 0;
+    appendAuditLog(state, 'SECURITY', 'Riarmo Sistema', reason);
+  }
+  saveState(state);
+  res.json({ ok: true, state, metrics: computePortfolioMetrics() });
+});
+
+app.post('/api/control/reset-paper', (_req, res) => {
+  const keepWallet = state.operationalWallet;
+  const keepConfig = { ...state.riskConfig, autoTradingEnabled: true };
+  state = createInitialState();
+  state.riskConfig = keepConfig;
+  state.cashEur = keepConfig.startingCapitalEur;
+  state.dayStartEquityEur = keepConfig.startingCapitalEur;
+  state.operationalWallet = keepWallet;
+  state.equityHistory = [{
+    timestamp: Date.now(),
+    label: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+    equityEur: keepConfig.startingCapitalEur,
+    realizedPnlEur: 0,
+    cashEur: keepConfig.startingCapitalEur,
+  }];
+  appendAuditLog(state, 'INFO', 'Reset Paper', `Portafoglio Paper resettato a €${keepConfig.startingCapitalEur.toFixed(2)}.`);
+  saveState(state);
+  res.json({ ok: true, state, metrics: computePortfolioMetrics() });
+});
+
+// ==================== WALLET / SOLANA RPC / JUPITER ROUTES ====================
+
+app.post('/api/wallet/sync', async (req, res) => {
+  const address = String(req.body?.address ?? '').trim();
+  const walletRole = req.body?.walletRole === 'main_readonly' ? 'main_readonly' : 'operational';
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) {
+    res.status(400).json({ ok: false, error: 'Indirizzo pubblico Solana non valido.' });
+    return;
+  }
+  try {
+    const synced = await syncWalletOnChain(address, state.riskConfig.solEurRate);
+    state.operationalWallet = { ...synced, walletRole };
+    state.verificationFlags.realPhantomConnected = true;
+    state.verificationFlags.realBalanceRead = true;
+    appendAuditLog(
+      state,
+      'SECURITY',
+      'Phantom Collegato',
+      `Wallet (${walletRole === 'operational' ? 'Operativo' : 'Principale sola lettura'}) ${address.slice(0, 4)}…${address.slice(-4)} · Saldo ${synced.solBalance.toFixed(4)} SOL`
+    );
+    saveState(state);
+    res.json({ ok: true, wallet: state.operationalWallet, state });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Impossibile leggere il saldo da Solana RPC';
+    state.operationalWallet = {
+      ...state.operationalWallet,
+      connectedAddress: address,
+      walletRole,
+      syncError: msg,
+    };
+    saveState(state);
+    res.status(502).json({ ok: false, error: msg, wallet: state.operationalWallet });
+  }
+});
+
+app.post('/api/wallet/disconnect', (_req, res) => {
+  state.operationalWallet = {
+    ...state.operationalWallet,
+    connectedAddress: null,
+    solBalance: null,
+    solEurValue: null,
+    tokenHoldings: [],
+    recentSignatures: [],
+    lastSyncedAt: null,
+    syncError: null,
+  };
+  appendAuditLog(state, 'INFO', 'Wallet', 'Disconnesso Phantom Wallet.');
+  saveState(state);
+  res.json({ ok: true, state });
+});
+
+app.post('/api/jupiter/prepare-swap', async (req, res) => {
+  const { inputMint, outputMint, amountAtomic, userPublicKey, slippageBps, orderId } = req.body ?? {};
+  if (!inputMint || !outputMint || !amountAtomic || !userPublicKey) {
+    res.status(400).json({ ok: false, error: 'Parametri swap incompleti.' });
+    return;
+  }
+  if (state.emergencyStop) {
+    res.status(400).json({ ok: false, error: 'EMERGENCY STOP attivo: impossibile preparare transazioni.' });
+    return;
+  }
+  if (state.operationalWallet.walletRole === 'main_readonly') {
+    res.status(400).json({ ok: false, error: 'Sicurezza: collega un wallet OPERATIVO separato per firmare swap live.' });
+    return;
+  }
+  try {
+    const quote = await fetchJupiterQuote(
+      String(inputMint),
+      String(outputMint),
+      String(amountAtomic),
+      Number(slippageBps ?? state.riskConfig.maxSlippageBps)
+    );
+    const tx = await buildJupiterSwapTransaction({
+      quoteResponse: quote,
+      userPublicKey: String(userPublicKey),
+      priorityFeeLamports: Math.round(state.riskConfig.priorityFeeSol * 1e9),
+    });
+    state.verificationFlags.liveTestSwapAuthorized = true;
+    appendAuditLog(state, 'SECURITY', 'Jupiter Swap Preparato', `Transazione generata per firma Phantom (${orderId ?? 'manuale'}) · outAmount ${quote.outAmount}`);
+    saveState(state);
+    res.json({ ok: true, quote, swapTransaction: tx.swapTransaction, lastValidBlockHeight: tx.lastValidBlockHeight });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Errore preparazione swap Jupiter' });
+  }
+});
+
+app.post('/api/solana/confirm-tx', async (req, res) => {
+  const { signature, orderId, side } = req.body ?? {};
+  if (!signature || typeof signature !== 'string') {
+    res.status(400).json({ ok: false, error: 'Signature mancante.' });
+    return;
+  }
+  try {
+    const statusRes = await solanaRpcCall<{
+      value: Array<{ confirmationStatus?: string; err?: unknown } | null>;
+    }>('getSignatureStatuses', [[signature], { searchTransactionHistory: true }], 8000);
+    const info = statusRes?.value?.[0];
+    const confirmed = Boolean(info && (info.confirmationStatus === 'confirmed' || info.confirmationStatus === 'finalized') && !info.err);
+
+    if (orderId) {
+      state.pendingLiveOrders = state.pendingLiveOrders.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              txSignature: signature,
+              status: info?.err ? 'FAILED' : confirmed ? 'CONFIRMED' : 'AWAITING_SIGNATURE',
+              errorMessage: info?.err ? JSON.stringify(info.err) : undefined,
+            }
+          : o
+      );
+    }
+    if (confirmed) {
+      if (side === 'BUY') state.verificationFlags.onChainBuyConfirmed = true;
+      if (side === 'SELL') state.verificationFlags.onChainSellConfirmed = true;
+      appendAuditLog(state, 'EXECUTION', 'On-Chain Confermato', `Transazione ${side ?? 'SWAP'} confermata: ${signature.slice(0, 12)}…`, `https://solscan.io/tx/${signature}`);
+      saveState(state);
+    }
+    res.json({ ok: true, confirmed, status: info ?? null, state });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Errore verifica conferma Solana RPC' });
+  }
+});
+
+app.post('/api/backtest', (req, res) => {
+  const params = req.body ?? {};
+  const result = runStrategyBacktest(
+    state.closedTrades,
+    {
+      stopLossPct: Number(params.stopLossPct ?? state.riskConfig.stopLossPct),
+      tp1Pct: Number(params.tp1Pct ?? state.riskConfig.tp1Pct),
+      tp2Pct: Number(params.tp2Pct ?? state.riskConfig.tp2Pct),
+      tp3Pct: Number(params.tp3Pct ?? state.riskConfig.tp3Pct),
+      trailingStopDistancePct: Number(params.trailingStopDistancePct ?? state.riskConfig.trailingStopDistancePct),
+      slippageBps: Number(params.slippageBps ?? state.riskConfig.maxSlippageBps),
+      feePct: Number(params.feePct ?? state.riskConfig.dexFeePct),
+    },
+    state.riskConfig.startingCapitalEur
+  );
+  res.json({ ok: true, result });
+});
+
+// ==================== SERVER-SIDE GEMINI AI ROUTES ====================
+
+app.post('/api/ai/analyze-token', async (req, res) => {
+  if (!aiClient) {
+    res.status(503).json({
+      ok: false,
+      error: 'Chiave GEMINI_API_KEY non configurata sul server. I 100 analizzatori deterministici restano pienamente operativi.',
+    });
+    return;
+  }
+  const tokenAddress = String(req.body?.tokenAddress ?? '');
+  const evaluated = latestEvaluated.find((e) => e.token.address === tokenAddress);
+  if (!evaluated) {
+    res.status(404).json({ ok: false, error: 'Token non presente nello scanner.' });
+    return;
+  }
+  try {
+    const prompt = `Analizza questo token Solana per una strategia memecoin prudente (capitale test €50, max ordine €5, stop loss -15%, TP1 +25%).
+Dati reali:
+- Nome/Simbolo: ${evaluated.token.name} (${evaluated.token.symbol})
+- DEX: ${evaluated.token.dexId}
+- Liquidità: $${Math.round(evaluated.token.liquidityUsd)}
+- FDV: $${Math.round(evaluated.token.fdvUsd)}
+- Vol 5m / 1h / 24h: $${Math.round(evaluated.token.volume5m)} / $${Math.round(evaluated.token.volume1h)} / $${Math.round(evaluated.token.volume24h)}
+- Δ5m / Δ1h / Δ24h: ${evaluated.token.priceChange5m}% / ${evaluated.token.priceChange1h}% / ${evaluated.token.priceChange24h}%
+- Buys/Sells 1h: ${evaluated.token.buys1h} / ${evaluated.token.sells1h}
+- Punteggio Sicurezza (100 analizzatori): ${evaluated.safetyScore}/100
+- Punteggio Opportunità: ${evaluated.opportunityScore}/100
+- Rischi critici rilevati: ${evaluated.criticalRisks.join('; ') || 'nessuno'}
+- On-chain mint revocata: ${String(evaluated.token.onChain?.mintAuthorityRevoked)}
+- On-chain freeze revocata: ${String(evaluated.token.onChain?.freezeAuthorityRevoked)}
+- Jupiter vendibile: ${String(evaluated.token.jupiter?.sellable)}
+Rispondi SOLO in italiano e in formato JSON rigoroso. Sii critico, concreto e prudente: non promettere mai guadagni.`;
+
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction: 'Sei un quantitativo senior e revisore sicurezza DeFi Solana. Fornisci valutazioni sobrie, basate esclusivamente sui numeri ricevuti, evidenziando prima i rischi di rug pull, slippage e liquidità.',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            summary: { type: 'string' },
+            strengths: { type: 'array', items: { type: 'string' } },
+            risks: { type: 'array', items: { type: 'string' } },
+            recommendation: { type: 'string', enum: ['PROCEDERE_CAUTELA', 'ATTENDERE', 'EVITARE'] },
+          },
+          required: ['summary', 'strengths', 'risks', 'recommendation'],
+        },
+      },
+    });
+    const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
+    const insight: GeminiInsight = {
+      tokenAddress: evaluated.token.address,
+      symbol: evaluated.token.symbol,
+      generatedAt: Date.now(),
+      summary: String(parsed.summary ?? ''),
+      strengths: Array.isArray(parsed.strengths) ? parsed.strengths.map(String) : [],
+      risks: Array.isArray(parsed.risks) ? parsed.risks.map(String) : [],
+      recommendation: ['PROCEDERE_CAUTELA', 'ATTENDERE', 'EVITARE'].includes(parsed.recommendation)
+        ? parsed.recommendation
+        : 'ATTENDERE',
+      model: 'gemini-helium',
+    };
+    state.aiInsights[evaluated.token.address] = insight;
+    saveState(state);
+    res.json({ ok: true, insight });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore chiamata Gemini AI' });
+  }
+});
+
+app.post('/api/ai/learning-report', async (_req, res) => {
+  if (!aiClient) {
+    res.status(503).json({
+      ok: false,
+      error: 'Chiave GEMINI_API_KEY non configurata sul server.',
+    });
+    return;
+  }
+  if (state.closedTrades.length === 0) {
+    res.status(400).json({ ok: false, error: 'Nessuna operazione chiusa da analizzare.' });
+    return;
+  }
+  try {
+    const sample = state.closedTrades.slice(0, 20).map((t) => ({
+      symbol: t.symbol,
+      netPnlEur: round2(t.netPnlEur),
+      netPnlPct: round2(t.netPnlPct),
+      feesEur: round2(t.totalFeesEur),
+      exitReason: t.exitReason,
+      safetyAtEntry: t.safetyScoreAtEntry,
+      oppAtEntry: t.opportunityScoreAtEntry,
+      durationMin: round2(t.durationMinutes),
+    }));
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: `Revisiona queste operazioni chiuse di trading memecoin su Solana e proponi 3 miglioramenti concreti (senza mai suggerire di rimuovere limiti di rischio o usare martingale):\n${JSON.stringify(sample)}`,
+      system_instruction: 'Sei un responsabile risk management quantitativo. Rispondi in italiano in JSON con summary e actions.',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            summary: { type: 'string' },
+            actions: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['summary', 'actions'],
+        },
+      },
+    });
+    const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
+    state.learningReport = {
+      generatedAt: Date.now(),
+      summary: String(parsed.summary ?? ''),
+      actions: Array.isArray(parsed.actions) ? parsed.actions.map(String) : [],
+      model: 'gemini-helium',
+    };
+    saveState(state);
+    res.json({ ok: true, report: state.learningReport });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore analisi apprendimento Gemini' });
+  }
+});
+
+// ==================== VITE MIDDLEWARE / STATIC SERVING ====================
+
+async function startServer() {
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const srcAssets = path.resolve(process.cwd(), 'src/assets');
+    if (fs.existsSync(srcAssets)) {
+      app.use('/src/assets', express.static(srcAssets));
+    }
+    app.use('/api', (_req, res) => {
+      res.status(404).json({ ok: false, error: 'Endpoint API non trovato.' });
+    });
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(503).send('Build non disponibile. Eseguire npm run build.');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Phantom Hunter AI] Server active on http://localhost:${PORT}`);
+    // Run initial discovery scan right after boot (init_only avoids surprise instant trade before UI opens)
+    setTimeout(() => {
+      void runScanCycle('init_only');
+    }, 800);
+    // Autonomous 24/7 scanning & auto-trading loop every 25 seconds
+    setInterval(() => {
+      if (state.riskConfig.autoScannerEnabled && !state.emergencyStop) {
+        void runScanCycle('auto');
+      }
+    }, 25000);
+    // Fast 10-second protective exit monitor for open positions (SL / TP / Trailing / LP Drop)
+    setInterval(() => {
+      if (!state.emergencyStop && state.positions.length > 0) {
+        void monitorOpenPositionsOnly();
+      }
+    }, 10000);
+  });
+}
+
+void startServer();

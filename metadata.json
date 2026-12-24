@@ -1,0 +1,6 @@
+{
+  "name": "Phantom Hunter AI",
+  "description": "Sistema operativo di trading automatico e paper trading per memecoin su Solana collegato a Phantom Wallet, Jupiter API, DexScreener e Solana RPC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

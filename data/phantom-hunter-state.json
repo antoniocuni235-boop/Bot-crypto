@@ -1,0 +1,363 @@
+{
+  "riskConfig": {
+    "startingCapitalEur": 50,
+    "maxSingleBuyEur": 5,
+    "maxOpenPositions": 3,
+    "solGasReserve": 0.05,
+    "dailyLossLimitPct": 5,
+    "stopLossPct": 15,
+    "tp1Pct": 25,
+    "tp1SellShare": 0.35,
+    "tp2Pct": 50,
+    "tp2SellShare": 0.35,
+    "tp3Pct": 100,
+    "tp3SellShare": 1,
+    "trailingStopActivationPct": 20,
+    "trailingStopDistancePct": 10,
+    "liquidityDropExitPct": 30,
+    "maxSlippageBps": 150,
+    "priorityFeeSol": 0.0001,
+    "dexFeePct": 0.25,
+    "minLiquidityUsd": 15000,
+    "minSafetyScore": 68,
+    "minOpportunityScore": 58,
+    "maxConsecutiveApiErrors": 5,
+    "solEurRate": 56.28,
+    "usdEurRate": 0.9336,
+    "autoTradingEnabled": true,
+    "autoScannerEnabled": true,
+    "mode": "paper"
+  },
+  "cashEur": 44.3354833724979,
+  "dayStartDate": "2026-12-24",
+  "dayStartEquityEur": 50,
+  "emergencyStop": true,
+  "emergencyStopReason": "Limite perdita giornaliera superato (11.32% ≥ 5%). Bot fermato automaticamente.",
+  "consecutiveApiErrors": 0,
+  "positions": [],
+  "closedTrades": [
+    {
+      "id": "tr_1798149841725_699K4k",
+      "positionId": "pos_1798142620121_699K4k",
+      "mode": "paper",
+      "tokenAddress": "699K4kfFvvbn3yFgEt8UgXLBRrvqT2udut1JLCcKpump",
+      "symbol": "ZECT",
+      "name": "ZecTerminal",
+      "entryPriceUsd": 0.0004676952,
+      "exitPriceUsd": 0.00019342565,
+      "investedEur": 5,
+      "proceedsEur": 2.0491844939235424,
+      "grossPnlEur": -2.9304169245482954,
+      "totalFeesEur": 0.02943815768862926,
+      "entrySlippagePct": 0.45,
+      "exitSlippagePct": 0.45,
+      "netPnlEur": -2.9508155060764576,
+      "netPnlPct": -59.016310121529145,
+      "openedAt": 1798142620121,
+      "closedAt": 1798149841725,
+      "durationMinutes": 120.36006666666667,
+      "exitReason": "Deterioramento liquidità rilevato (-35.4% rispetto all’ingresso).",
+      "sellPortionLabel": "100%",
+      "safetyScoreAtEntry": 82,
+      "opportunityScoreAtEntry": 70,
+      "approvingGroups": [
+        "Rug Pull Detection (84/100)",
+        "Market Manipulation (80/100)",
+        "Price Prediction (79/100)",
+        "Social Intelligence (79/100)"
+      ],
+      "buyReasons": [
+        "Rug Pull Detection (84/100)",
+        "Market Manipulation (80/100)",
+        "Price Prediction (79/100)",
+        "Social Intelligence (79/100)"
+      ],
+      "entryIndicators": {
+        "volume1h": 58769.31,
+        "buys1h": 578,
+        "sells1h": 520,
+        "priceChange5m": 14.28,
+        "priceChange1h": 19.36,
+        "liquidityUsd": 63110.52,
+        "ageMinutes": 657.3829833333333
+      },
+      "verifiedOnChain": false
+    },
+    {
+      "id": "tr_1798149841724_ToMBSV",
+      "positionId": "pos_1798142645304_ToMBSV",
+      "mode": "paper",
+      "tokenAddress": "ToMBSVhfkq7xnkJRN4TfvHPBziq45AXizTwjxBcpump",
+      "symbol": "QSOLC",
+      "name": "Quantum Solana Classic",
+      "entryPriceUsd": 0.00048351412000509196,
+      "exitPriceUsd": 0.000222992,
+      "investedEur": 5,
+      "proceedsEur": 2.28629887857436,
+      "grossPnlEur": -2.691631038696516,
+      "totalFeesEur": 0.030030922403258713,
+      "entrySlippagePct": 1.4081627527458067,
+      "exitSlippagePct": 0.45,
+      "netPnlEur": -2.71370112142564,
+      "netPnlPct": -54.2740224285128,
+      "openedAt": 1798142645304,
+      "closedAt": 1798149841724,
+      "durationMinutes": 119.94033333333333,
+      "exitReason": "Deterioramento liquidità rilevato (-30.4% rispetto all’ingresso).",
+      "sellPortionLabel": "100%",
+      "safetyScoreAtEntry": 82,
+      "opportunityScoreAtEntry": 64,
+      "approvingGroups": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (86/100)",
+        "Execution Intelligence (86/100)",
+        "Risk Management (83/100)"
+      ],
+      "buyReasons": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (86/100)",
+        "Execution Intelligence (86/100)",
+        "Risk Management (83/100)"
+      ],
+      "entryIndicators": {
+        "volume1h": 57946.45,
+        "buys1h": 5751,
+        "sells1h": 3868,
+        "priceChange5m": -7.12,
+        "priceChange1h": -17.59,
+        "liquidityUsd": 65910.66,
+        "ageMinutes": 958.40255
+      },
+      "verifiedOnChain": false
+    }
+  ],
+  "pendingLiveOrders": [],
+  "equityHistory": [
+    {
+      "timestamp": 1798142593790,
+      "label": "20:03",
+      "equityEur": 50,
+      "realizedPnlEur": 0,
+      "cashEur": 50
+    },
+    {
+      "timestamp": 1798142597298,
+      "label": "20:03:17",
+      "equityEur": 50,
+      "realizedPnlEur": 0,
+      "cashEur": 50
+    },
+    {
+      "timestamp": 1798142620121,
+      "label": "20:03:40",
+      "equityEur": 49.98,
+      "realizedPnlEur": 0,
+      "cashEur": 45
+    },
+    {
+      "timestamp": 1798142645304,
+      "label": "20:04:05",
+      "equityEur": 49.92,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798142697292,
+      "label": "20:04:57",
+      "equityEur": 49.76,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798142720996,
+      "label": "20:05:20",
+      "equityEur": 49.76,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798143879449,
+      "label": "20:24:39",
+      "equityEur": 50.92,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798143903069,
+      "label": "20:25:03",
+      "equityEur": 50.92,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798143928061,
+      "label": "20:25:28",
+      "equityEur": 50.74,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798143953500,
+      "label": "20:25:53",
+      "equityEur": 50.79,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798143978074,
+      "label": "20:26:18",
+      "equityEur": 50.79,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798143990886,
+      "label": "20:26:30",
+      "equityEur": 50.82,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798149817378,
+      "label": "22:03:37",
+      "equityEur": 44.28,
+      "realizedPnlEur": 0,
+      "cashEur": 40
+    },
+    {
+      "timestamp": 1798149841725,
+      "label": "22:04:01",
+      "equityEur": 44.34,
+      "realizedPnlEur": -5.66,
+      "cashEur": 44.34
+    },
+    {
+      "timestamp": 1798149947783,
+      "label": "22:05:47",
+      "equityEur": 44.34,
+      "realizedPnlEur": -5.66,
+      "cashEur": 44.34
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "log_1798149841725_2pwio",
+      "timestamp": 1798149841725,
+      "level": "CRITICAL",
+      "category": "Risk Stop",
+      "message": "Limite perdita giornaliera superato (11.32% ≥ 5%). Bot fermato automaticamente."
+    },
+    {
+      "id": "log_1798149841725_1bfhe",
+      "timestamp": 1798149841725,
+      "level": "EXECUTION",
+      "category": "Auto-Sell (LIQUIDITY_DROP)",
+      "message": "ZECT venduto (100%) · Net €-2.95",
+      "details": "Deterioramento liquidità rilevato (-35.4% rispetto all’ingresso)."
+    },
+    {
+      "id": "log_1798149841725_y6x0g",
+      "timestamp": 1798149841725,
+      "level": "EXECUTION",
+      "category": "Auto-Sell (LIQUIDITY_DROP)",
+      "message": "QSOLC venduto (100%) · Net €-2.71",
+      "details": "Deterioramento liquidità rilevato (-30.4% rispetto all’ingresso)."
+    },
+    {
+      "id": "log_1798149822039_hllhz",
+      "timestamp": 1798149822039,
+      "level": "SECURITY",
+      "category": "Configurazione Rischio",
+      "message": "Parametri di rischio aggiornati dal proprietario.",
+      "details": "{\"autoTradingEnabled\":true}"
+    },
+    {
+      "id": "log_1798149818423_e5nlu",
+      "timestamp": 1798149818423,
+      "level": "SECURITY",
+      "category": "Riarmo Sistema",
+      "message": "Sistema riarmato manualmente dopo verifica."
+    },
+    {
+      "id": "log_1798149817378_4j3gj",
+      "timestamp": 1798149817378,
+      "level": "CRITICAL",
+      "category": "Risk Stop",
+      "message": "Limite perdita giornaliera superato (11.44% ≥ 5%). Bot fermato automaticamente."
+    },
+    {
+      "id": "log_1798142708365_ukgyy",
+      "timestamp": 1798142708365,
+      "level": "SECURITY",
+      "category": "Riarmo Sistema",
+      "message": "Sistema riarmato manualmente dopo verifica."
+    },
+    {
+      "id": "log_1798142650651_05hci",
+      "timestamp": 1798142650651,
+      "level": "CRITICAL",
+      "category": "EMERGENCY STOP",
+      "message": "Blocco manuale di emergenza attivato dal proprietario."
+    },
+    {
+      "id": "log_1798142645304_94r7z",
+      "timestamp": 1798142645304,
+      "level": "EXECUTION",
+      "category": "Auto-Buy (Paper)",
+      "message": "Acquistato QSOLC per €5.00 @ $0.00048351 (Sicurezza 82, Opp 64)",
+      "details": "Contract Security (98/100) · Rug Pull Detection (86/100) · Execution Intelligence (86/100) · Risk Management (83/100)"
+    },
+    {
+      "id": "log_1798142620121_7x2n3",
+      "timestamp": 1798142620121,
+      "level": "EXECUTION",
+      "category": "Auto-Buy (Paper)",
+      "message": "Acquistato ZECT per €5.00 @ $0.00046770 (Sicurezza 82, Opp 70)",
+      "details": "Rug Pull Detection (84/100) · Market Manipulation (80/100) · Price Prediction (79/100) · Social Intelligence (79/100)"
+    },
+    {
+      "id": "log_init_1798142593790",
+      "timestamp": 1798142593790,
+      "level": "SECURITY",
+      "category": "Sistema",
+      "message": "Phantom Hunter AI inizializzato in modalità Paper Trading sicura (€50 sperimentali, max €5/ordine).",
+      "details": "Nessuna chiave privata o seed phrase richiesta o memorizzata."
+    }
+  ],
+  "operationalWallet": {
+    "connectedAddress": null,
+    "walletRole": "operational",
+    "solBalance": null,
+    "solEurValue": null,
+    "tokenHoldings": [],
+    "recentSignatures": [],
+    "lastSyncedAt": null,
+    "rpcSource": "https://api.mainnet-beta.solana.com",
+    "syncError": null
+  },
+  "lastScanAt": 1798149947636,
+  "lastScanOrigin": "live_dexscreener",
+  "lastScanError": null,
+  "stats": {
+    "totalDiscovered": 392,
+    "totalAnalyzed": 392,
+    "totalRejected": 354,
+    "totalSelected": 26,
+    "scanCycles": 14
+  },
+  "aiInsights": {},
+  "learningReport": null,
+  "verificationFlags": {
+    "realPhantomConnected": false,
+    "realBalanceRead": false,
+    "realScannerVerified": true,
+    "realTokenAnalyzed": true,
+    "rugDetectionTested": true,
+    "paperTradeSimulated": true,
+    "liveTestSwapAuthorized": false,
+    "onChainBuyConfirmed": false,
+    "onChainSellConfirmed": false,
+    "netProfitCalculated": true,
+    "emergencyStopTested": true
+  }
+}
