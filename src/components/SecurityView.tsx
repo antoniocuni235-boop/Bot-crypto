@@ -87,7 +87,7 @@ export function SecurityView({
     };
     setDraft((prev) => ({ ...prev, ...preset }));
     onSaveConfig(preset);
-    setSavedMsg('Profilo Sicuro Pro applicato: max 20 posizioni, blocco €5 disattivato, SL -10%, TP1 +20% (40%), Trailing +15%/7%, LP minima $30k.');
+    setSavedMsg('Profilo Sicuro Pro applicato: max 20 posizioni, stop giornaliero disattivato, SL -10%, TP1 +20% (40%), Trailing +15%/7%, LP minima $30k.');
     setTimeout(() => setSavedMsg(null), 4500);
   };
 

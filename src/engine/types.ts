@@ -339,9 +339,14 @@ export interface AiAgentBrief {
     | 'sentinel'
     | 'velocity'
     | 'microstructure'
+    | 'whale_tracker'
+    | 'volatility_regime'
+    | 'liquidity_depth'
+    | 'execution_timing'
     | 'edge_miner'
     | 'allocator'
     | 'flash_arbitrage'
+    | 'cross_dex_arb'
     | 'gemini_strategist';
   name: string;
   role: string;
@@ -467,6 +472,29 @@ export interface FlashArbScanReport {
   opportunities: FlashArbOpportunity[];
 }
 
+export interface FlashLoanRecord {
+  id: string;
+  timestamp: number;
+  chainId: number;
+  pairLabel: string;
+  dexBuy: string;
+  dexSell: string;
+  amountUsdg: number;
+  netProfitEur: number;
+  gasEur: number;
+  status: 'CONFIRMED' | 'REVERTED_GUARD' | 'SIMULATION_BLOCKED' | 'FAILED';
+  txHash: string | null;
+  note: string;
+}
+
+export interface SystemUptimeState {
+  firstStartedAt: number;
+  sessionStartedAt: number;
+  lastTickAt: number;
+  totalWorkingMs: number;
+  serverBootAt?: number;
+}
+
 export interface OwnerFlashState {
   config: OwnerEvmConfig;
   scan: FlashArbScanReport | null;
@@ -475,6 +503,8 @@ export interface OwnerFlashState {
 export interface PersistedSystemState {
   stateVersion?: number;
   lastMasterStartAt?: number | null;
+  systemUptime?: SystemUptimeState;
+  flashLoanHistory?: FlashLoanRecord[];
   riskConfig: RiskConfig;
   cashEur: number;
   dayStartDate: string; // YYYY-MM-DD

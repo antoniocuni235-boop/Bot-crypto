@@ -1,5 +1,13 @@
 {
-  "stateVersion": 3,
+  "stateVersion": 4,
+  "systemUptime": {
+    "firstStartedAt": 1798164513235,
+    "sessionStartedAt": 1798203790304,
+    "lastTickAt": 1798203861160,
+    "totalWorkingMs": 70856,
+    "serverBootAt": 1798203790304
+  },
+  "flashLoanHistory": [],
   "riskConfig": {
     "startingCapitalEur": 50,
     "maxSingleBuyEur": 5,
@@ -23,126 +31,20 @@
     "minSafetyScore": 76,
     "minOpportunityScore": 68,
     "maxConsecutiveApiErrors": 5,
-    "solEurRate": 57.3,
+    "solEurRate": 57.75,
     "usdEurRate": 0.9337,
     "autoTradingEnabled": true,
     "autoScannerEnabled": true,
     "autoSignEnabled": true,
     "mode": "paper"
   },
-  "cashEur": 38.46001913329138,
+  "cashEur": 42.80604110380353,
   "dayStartDate": "2026-12-25",
   "dayStartEquityEur": 50,
   "emergencyStop": false,
   "emergencyStopReason": null,
   "consecutiveApiErrors": 0,
   "positions": [
-    {
-      "id": "pos_1798165599923_4nudep",
-      "mode": "paper",
-      "tokenAddress": "4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump",
-      "symbol": "Jesus",
-      "name": "So Did Jesus",
-      "pairAddress": "6QBZTrQjWFe5o57yVivdHbjizXoWRV4pw5nZ9iCSgBby",
-      "dexId": "pumpswap",
-      "entryPriceUsd": 0.00015437093901505685,
-      "currentPriceUsd": 0.0001496,
-      "peakPriceUsd": 0.0001556,
-      "entryLiquidityUsd": 36887.27,
-      "currentLiquidityUsd": 36345.78,
-      "initialInvestedEur": 2,
-      "remainingCostBasisEur": 2,
-      "initialQuantity": 13800.743962692704,
-      "remainingQuantity": 13800.743962692704,
-      "entryFeesEur": 0.011027,
-      "entrySlippagePct": 0.4365250585926118,
-      "openedAt": 1798165599923,
-      "updatedAt": 1798167645470,
-      "tp1Hit": false,
-      "tp2Hit": false,
-      "tp3Hit": false,
-      "trailingActive": false,
-      "realizedPnlEur": 0,
-      "unrealizedPnlEur": -0.09180156841713782,
-      "unrealizedPnlPct": -4.590078420856891,
-      "safetyScoreAtEntry": 81,
-      "opportunityScoreAtEntry": 71,
-      "approvingGroups": [
-        "Contract Security (98/100)",
-        "Rug Pull Detection (86/100)",
-        "Market Manipulation (82/100)",
-        "Liquidity Intelligence (81/100)"
-      ],
-      "buyReasons": [
-        "Contract Security (98/100)",
-        "Rug Pull Detection (86/100)",
-        "Market Manipulation (82/100)",
-        "Liquidity Intelligence (81/100)"
-      ],
-      "entryIndicators": {
-        "volume1h": 3757.59,
-        "buys1h": 54,
-        "sells1h": 33,
-        "priceChange5m": -0.64,
-        "priceChange1h": -0.75,
-        "liquidityUsd": 36887.27,
-        "ageMinutes": 30054.0076
-      },
-      "verifiedOnChain": false
-    },
-    {
-      "id": "pos_1798164375843_9Dhqtq",
-      "mode": "paper",
-      "tokenAddress": "9Dhqtqn6CbMobNBcEZVDD6MUNJjsxdx4RNrtKWAUSoLC",
-      "symbol": "SOLC",
-      "name": "Solana Classic",
-      "pairAddress": "3EEzxPgc5z3Ezx1YmqmxYEko96hohke8DXpNQAq9qnTC",
-      "dexId": "pumpswap",
-      "entryPriceUsd": 0.0023050331650983314,
-      "currentPriceUsd": 0.002322,
-      "peakPriceUsd": 0.002433,
-      "entryLiquidityUsd": 139257.54,
-      "currentLiquidityUsd": 140039.86,
-      "initialInvestedEur": 3.75,
-      "remainingCostBasisEur": 3.75,
-      "initialQuantity": 1761.11917142542,
-      "remainingQuantity": 1761.11917142542,
-      "entryFeesEur": 0.01531695,
-      "entrySlippagePct": 0.5247782424043248,
-      "openedAt": 1798164375843,
-      "updatedAt": 1798167645471,
-      "tp1Hit": false,
-      "tp2Hit": false,
-      "tp3Hit": false,
-      "trailingActive": false,
-      "realizedPnlEur": 0,
-      "unrealizedPnlEur": 0.03545300697949161,
-      "unrealizedPnlPct": 0.9454135194531095,
-      "safetyScoreAtEntry": 88,
-      "opportunityScoreAtEntry": 69,
-      "approvingGroups": [
-        "Contract Security (98/100)",
-        "Risk Management (95/100)",
-        "Execution Intelligence (95/100)",
-        "Rug Pull Detection (92/100)"
-      ],
-      "buyReasons": [
-        "Contract Security (98/100)",
-        "Risk Management (95/100)",
-        "Execution Intelligence (95/100)",
-        "Rug Pull Detection (92/100)"
-      ],
-      "entryIndicators": {
-        "volume1h": 6179.62,
-        "buys1h": 68,
-        "sells1h": 57,
-        "priceChange5m": 3.73,
-        "priceChange1h": 3.21,
-        "liquidityUsd": 139257.54,
-        "ageMinutes": 5857.778466666667
-      },
-      "verifiedOnChain": false
-    },
     {
       "id": "pos_1798161741346_61ZExs",
       "mode": "paper",
@@ -152,10 +54,10 @@
       "pairAddress": "uQSejNKHSTUSxKz3a33G9ZT5F3YFN4HaUG1aYZMkFye",
       "dexId": "raydium",
       "entryPriceUsd": 0.0014695835,
-      "currentPriceUsd": 0.001468,
+      "currentPriceUsd": 0.001469,
       "peakPriceUsd": 0.001515,
       "entryLiquidityUsd": 83541.75,
-      "currentLiquidityUsd": 83822.04,
+      "currentLiquidityUsd": 84596.11,
       "initialInvestedEur": 4,
       "remainingCostBasisEur": 4,
       "initialQuantity": 2903.767556028499,
@@ -163,14 +65,14 @@
       "entryFeesEur": 0.01602175,
       "entrySlippagePct": 0.45,
       "openedAt": 1798161741346,
-      "updatedAt": 1798167645471,
+      "updatedAt": 1798203861185,
       "tp1Hit": false,
       "tp2Hit": false,
       "tp3Hit": false,
       "trailingActive": false,
       "realizedPnlEur": 0,
-      "unrealizedPnlEur": -0.053765560004675805,
-      "unrealizedPnlPct": -1.3441390001168951,
+      "unrealizedPnlEur": -0.0511205409719806,
+      "unrealizedPnlPct": -1.278013524299515,
       "safetyScoreAtEntry": 84,
       "opportunityScoreAtEntry": 68,
       "approvingGroups": [
@@ -198,6 +100,100 @@
     }
   ],
   "closedTrades": [
+    {
+      "id": "tr_1798203842622_4nudep",
+      "positionId": "pos_1798165599923_4nudep",
+      "mode": "paper",
+      "tokenAddress": "4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump",
+      "symbol": "Jesus",
+      "name": "So Did Jesus",
+      "entryPriceUsd": 0.00015437093901505685,
+      "exitPriceUsd": 0.00014773220000000002,
+      "investedEur": 2,
+      "proceedsEur": 1.892796516356262,
+      "grossPnlEur": -0.08775401172581909,
+      "totalFeesEur": 0.021871364970685453,
+      "entrySlippagePct": 0.4365250585926118,
+      "exitSlippagePct": 0.45,
+      "netPnlEur": -0.1072034836437381,
+      "netPnlPct": -5.360174182186905,
+      "openedAt": 1798165599923,
+      "closedAt": 1798203842622,
+      "durationMinutes": 637.3783166666667,
+      "exitReason": "Rotazione capitale: posizione ferma in perdita da 637 min (-3.9%).",
+      "sellPortionLabel": "100%",
+      "safetyScoreAtEntry": 81,
+      "opportunityScoreAtEntry": 71,
+      "approvingGroups": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (86/100)",
+        "Market Manipulation (82/100)",
+        "Liquidity Intelligence (81/100)"
+      ],
+      "buyReasons": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (86/100)",
+        "Market Manipulation (82/100)",
+        "Liquidity Intelligence (81/100)"
+      ],
+      "entryIndicators": {
+        "volume1h": 3757.59,
+        "buys1h": 54,
+        "sells1h": 33,
+        "priceChange5m": -0.64,
+        "priceChange1h": -0.75,
+        "liquidityUsd": 36887.27,
+        "ageMinutes": 30054.0076
+      },
+      "verifiedOnChain": false
+    },
+    {
+      "id": "tr_1798203549896_9Dhqtq",
+      "positionId": "pos_1798164375843_9Dhqtq",
+      "mode": "paper",
+      "tokenAddress": "9Dhqtqn6CbMobNBcEZVDD6MUNJjsxdx4RNrtKWAUSoLC",
+      "symbol": "SOLC",
+      "name": "Solana Classic",
+      "entryPriceUsd": 0.0023050331650983314,
+      "exitPriceUsd": 0.001499223,
+      "investedEur": 3.75,
+      "proceedsEur": 2.4532254541558833,
+      "grossPnlEur": -1.273333178090752,
+      "totalFeesEur": 0.027613317054773122,
+      "entrySlippagePct": 0.5247782424043248,
+      "exitSlippagePct": 0.45,
+      "netPnlEur": -1.2967745458441167,
+      "netPnlPct": -34.58065455584311,
+      "openedAt": 1798164375843,
+      "closedAt": 1798203549896,
+      "durationMinutes": 652.9008833333334,
+      "exitReason": "Stop Loss automatico attivato (-34.7% ≤ -10%).",
+      "sellPortionLabel": "100%",
+      "safetyScoreAtEntry": 88,
+      "opportunityScoreAtEntry": 69,
+      "approvingGroups": [
+        "Contract Security (98/100)",
+        "Risk Management (95/100)",
+        "Execution Intelligence (95/100)",
+        "Rug Pull Detection (92/100)"
+      ],
+      "buyReasons": [
+        "Contract Security (98/100)",
+        "Risk Management (95/100)",
+        "Execution Intelligence (95/100)",
+        "Rug Pull Detection (92/100)"
+      ],
+      "entryIndicators": {
+        "volume1h": 6179.62,
+        "buys1h": 68,
+        "sells1h": 57,
+        "priceChange5m": 3.73,
+        "priceChange1h": 3.21,
+        "liquidityUsd": 139257.54,
+        "ageMinutes": 5857.778466666667
+      },
+      "verifiedOnChain": false
+    },
     {
       "id": "tr_1798167633335_FeMbDo",
       "positionId": "pos_1798162012158_FeMbDo",
@@ -775,9 +771,298 @@
       "equityEur": 48.1,
       "realizedPnlEur": -1.79,
       "cashEur": 38.46
+    },
+    {
+      "timestamp": 1798203549896,
+      "label": "12:59:09",
+      "equityEur": 46.92,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203557757,
+      "label": "12:59:17",
+      "equityEur": 46.92,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203567577,
+      "label": "12:59:27",
+      "equityEur": 46.92,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203574018,
+      "label": "12:59:34",
+      "equityEur": 46.92,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203577567,
+      "label": "12:59:37",
+      "equityEur": 46.92,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203587575,
+      "label": "12:59:47",
+      "equityEur": 46.92,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203599825,
+      "label": "12:59:59",
+      "equityEur": 46.89,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203607578,
+      "label": "13:00:07",
+      "equityEur": 46.89,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203617580,
+      "label": "13:00:17",
+      "equityEur": 46.89,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203626017,
+      "label": "13:00:26",
+      "equityEur": 46.89,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203627567,
+      "label": "13:00:27",
+      "equityEur": 46.89,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203637701,
+      "label": "13:00:37",
+      "equityEur": 46.93,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203648903,
+      "label": "13:00:48",
+      "equityEur": 46.93,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203657579,
+      "label": "13:00:57",
+      "equityEur": 46.93,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203667723,
+      "label": "13:01:07",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203674735,
+      "label": "13:01:14",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203677569,
+      "label": "13:01:17",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203687589,
+      "label": "13:01:27",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203699153,
+      "label": "13:01:39",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203707596,
+      "label": "13:01:47",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203717585,
+      "label": "13:01:57",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203723889,
+      "label": "13:02:03",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203727571,
+      "label": "13:02:07",
+      "equityEur": 46.91,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203737808,
+      "label": "13:02:17",
+      "equityEur": 46.88,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203749227,
+      "label": "13:02:29",
+      "equityEur": 46.88,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203757584,
+      "label": "13:02:37",
+      "equityEur": 46.88,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203767590,
+      "label": "13:02:47",
+      "equityEur": 46.88,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203774081,
+      "label": "13:02:54",
+      "equityEur": 46.79,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203777577,
+      "label": "13:02:57",
+      "equityEur": 46.79,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203787583,
+      "label": "13:03:07",
+      "equityEur": 46.79,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203793365,
+      "label": "13:03:13",
+      "equityEur": 46.79,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203801185,
+      "label": "13:03:21",
+      "equityEur": 46.79,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203811340,
+      "label": "13:03:31",
+      "equityEur": 46.78,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203818417,
+      "label": "13:03:38",
+      "equityEur": 46.78,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203821172,
+      "label": "13:03:41",
+      "equityEur": 46.78,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203831182,
+      "label": "13:03:51",
+      "equityEur": 46.78,
+      "realizedPnlEur": -3.09,
+      "cashEur": 40.91
+    },
+    {
+      "timestamp": 1798203842623,
+      "label": "13:04:02",
+      "equityEur": 46.75,
+      "realizedPnlEur": -3.19,
+      "cashEur": 42.81
+    },
+    {
+      "timestamp": 1798203851184,
+      "label": "13:04:11",
+      "equityEur": 46.75,
+      "realizedPnlEur": -3.19,
+      "cashEur": 42.81
+    },
+    {
+      "timestamp": 1798203861185,
+      "label": "13:04:21",
+      "equityEur": 46.75,
+      "realizedPnlEur": -3.19,
+      "cashEur": 42.81
     }
   ],
   "auditLogs": [
+    {
+      "id": "log_1798203842623_vu1st",
+      "timestamp": 1798203842623,
+      "level": "EXECUTION",
+      "category": "Auto-Sell (STOP_LOSS)",
+      "message": "Jesus venduto (100%) · Net €-0.11",
+      "details": "Rotazione capitale: posizione ferma in perdita da 637 min (-3.9%)."
+    },
+    {
+      "id": "log_1798203549896_usnby",
+      "timestamp": 1798203549896,
+      "level": "EXECUTION",
+      "category": "Auto-Sell (STOP_LOSS)",
+      "message": "SOLC venduto (100%) · Net €-1.30",
+      "details": "Stop Loss automatico attivato (-34.7% ≤ -10%)."
+    },
     {
       "id": "log_1798167633335_nkf9x",
       "timestamp": 1798167633335,
@@ -1009,148 +1294,19 @@
       "checkError": null
     },
     "scan": {
-      "scannedAt": 1798167645620,
+      "scannedAt": 1798203842756,
       "chainId": 4663,
       "chainName": "Robinhood Chain",
-      "morphoUsdgLiquidity": 64512913,
+      "morphoUsdgLiquidity": 63871332,
       "gasPriceGwei": 0.02,
-      "ethPriceUsd": 1567.79,
+      "ethPriceUsd": 1604.01,
       "estimatedTxGasEur": 0.01,
-      "bestNetEur": -5.01,
+      "bestNetEur": -37.6,
       "status": "NO_GO",
-      "statusMessage": "Migliore attuale €-5.01 (< +€10): NON firmare niente, resterebbe sotto il guard profitto.",
+      "statusMessage": "In attesa di un'opportunità reale ≥ +€10: nessun prestito preso e €0 persi. Le pool vengono controllate H24.",
       "opportunities": [
         {
-          "id": "0xd42A49_0xA70fc6",
-          "pairLabel": "CASHCAT/WETH",
-          "tokenSymbol": "CASHCAT",
-          "tokenAddress": "0x020bfC650A365f8BB26819deAAbF3E21291018b4",
-          "quoteSymbol": "WETH",
-          "quoteAddress": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
-          "dexBuy": "uniswap",
-          "dexSell": "uniswap",
-          "buyPriceUsd": 0.04907,
-          "sellPriceUsd": 0.04914,
-          "spreadPct": 0.14,
-          "poolBuyLiqUsd": 823461,
-          "poolSellLiqUsd": 844910,
-          "optimalSizeUsdg": 1000,
-          "optimalNetEur": -5.01,
-          "forced10mNetEur": -17931666.14,
-          "priceImpactOptimalPct": 0.48,
-          "priceImpact10mPct": 191.99,
-          "gasCostEur": 0.01,
-          "sizeBreakdown": [
-            {
-              "sizeUsdg": 1000,
-              "priceImpactPct": 0.48,
-              "dexFeesEur": 1.87,
-              "gasEur": 0.01,
-              "expectedNetEur": -5.01,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 2500,
-              "priceImpactPct": 1.19,
-              "dexFeesEur": 4.67,
-              "gasEur": 0.01,
-              "expectedNetEur": -29.17,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 5000,
-              "priceImpactPct": 2.37,
-              "dexFeesEur": 9.34,
-              "gasEur": 0.01,
-              "expectedNetEur": -113.31,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 10000,
-              "priceImpactPct": 4.68,
-              "dexFeesEur": 18.67,
-              "gasEur": 0.01,
-              "expectedNetEur": -442.67,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 25000,
-              "priceImpactPct": 11.31,
-              "dexFeesEur": 46.69,
-              "gasEur": 0.01,
-              "expectedNetEur": -2653.79,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 50000,
-              "priceImpactPct": 21.41,
-              "dexFeesEur": 93.37,
-              "gasEur": 0.01,
-              "expectedNetEur": -10022.9,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 100000,
-              "priceImpactPct": 38.68,
-              "dexFeesEur": 186.74,
-              "gasEur": 0.01,
-              "expectedNetEur": -36170.89,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 250000,
-              "priceImpactPct": 74.96,
-              "dexFeesEur": 466.85,
-              "gasEur": 0.01,
-              "expectedNetEur": -175102.14,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 500000,
-              "priceImpactPct": 109.04,
-              "dexFeesEur": 933.7,
-              "gasEur": 0.01,
-              "expectedNetEur": -509339.49,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 1000000,
-              "priceImpactPct": 141.14,
-              "dexFeesEur": 1867.4,
-              "gasEur": 0.01,
-              "expectedNetEur": -1318322.79,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 5000000,
-              "priceImpactPct": 184.6,
-              "dexFeesEur": 9337,
-              "gasEur": 0.01,
-              "expectedNetEur": -8620777.17,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 10000000,
-              "priceImpactPct": 191.99,
-              "dexFeesEur": 18674,
-              "gasEur": 0.01,
-              "expectedNetEur": -17931666.14,
-              "verdict": "NO_GO"
-            },
-            {
-              "sizeUsdg": 25000000,
-              "priceImpactPct": 196.72,
-              "dexFeesEur": 46685,
-              "gasEur": 0.01,
-              "expectedNetEur": -45932290.73,
-              "verdict": "NO_GO"
-            }
-          ],
-          "goReady": false,
-          "reason": "NO-GO: spread 0.143% non copre slippage e fee DEX (migliore €-5.01 a 1000 USDG; 10M farebbe €-17931666.14)."
-        },
-        {
-          "id": "0x85aa9a_0xef5672",
+          "id": "0xfd2fff_0x2d4e53",
           "pairLabel": "USDG/ETH",
           "tokenSymbol": "USDG",
           "tokenAddress": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
@@ -1158,173 +1314,419 @@
           "quoteAddress": "0x0000000000000000000000000000000000000000",
           "dexBuy": "uniswap",
           "dexSell": "uniswap",
-          "buyPriceUsd": 0.9985,
-          "sellPriceUsd": 1.0098,
-          "spreadPct": 1.13,
-          "poolBuyLiqUsd": 128490,
-          "poolSellLiqUsd": 7878,
+          "buyPriceUsd": 0.9929,
+          "sellPriceUsd": 1.0094,
+          "spreadPct": 1.66,
+          "poolBuyLiqUsd": 68090,
+          "poolSellLiqUsd": 83673,
           "optimalSizeUsdg": 1000,
-          "optimalNetEur": -197.48,
-          "forced10mNetEur": -18551739.61,
-          "priceImpactOptimalPct": 21.78,
-          "priceImpact10mPct": 199.32,
+          "optimalNetEur": -37.6,
+          "forced10mNetEur": -18494942.65,
+          "priceImpactOptimalPct": 5.19,
+          "priceImpact10mPct": 199.24,
           "gasCostEur": 0.01,
           "sizeBreakdown": [
             {
               "sizeUsdg": 1000,
-              "priceImpactPct": 21.78,
+              "priceImpactPct": 5.19,
               "dexFeesEur": 4.67,
               "gasEur": 0.01,
-              "expectedNetEur": -197.48,
+              "expectedNetEur": -37.6,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 2500,
-              "priceImpactPct": 42.57,
+              "priceImpactPct": 12.48,
               "dexFeesEur": 11.67,
               "gasEur": 0.01,
-              "expectedNetEur": -979.02,
+              "expectedNetEur": -264.19,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 5000,
-              "priceImpactPct": 63.16,
+              "priceImpactPct": 23.48,
               "dexFeesEur": 23.34,
               "gasEur": 0.01,
-              "expectedNetEur": -2918.99,
+              "expectedNetEur": -1041.99,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 10000,
-              "priceImpactPct": 85.21,
+              "priceImpactPct": 42,
               "dexFeesEur": 46.69,
               "gasEur": 0.01,
-              "expectedNetEur": -7897.2,
+              "expectedNetEur": -3812.64,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 25000,
-              "priceImpactPct": 114.4,
+              "priceImpactPct": 79.75,
               "dexFeesEur": 116.71,
               "gasEur": 0.01,
-              "expectedNetEur": -26556.85,
+              "expectedNetEur": -18343.32,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 50000,
-              "priceImpactPct": 136.46,
+              "priceImpactPct": 113.94,
               "dexFeesEur": 233.43,
               "gasEur": 0.01,
-              "expectedNetEur": -63412.98,
+              "expectedNetEur": -52648.81,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 100000,
-              "priceImpactPct": 157.1,
+              "priceImpactPct": 145.11,
               "dexFeesEur": 466.85,
               "gasEur": 0.01,
-              "expectedNetEur": -146089.93,
+              "expectedNetEur": -134400.13,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 250000,
-              "priceImpactPct": 178,
+              "priceImpactPct": 173.68,
               "dexFeesEur": 1167.13,
               "gasEur": 0.01,
-              "expectedNetEur": -414032.92,
+              "expectedNetEur": -402697.22,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 500000,
-              "priceImpactPct": 187.83,
+              "priceImpactPct": 185.9,
               "dexFeesEur": 2334.25,
               "gasEur": 0.01,
-              "expectedNetEur": -873946.46,
+              "expectedNetEur": -862467.95,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 1000000,
-              "priceImpactPct": 193.57,
+              "priceImpactPct": 192.69,
               "dexFeesEur": 4668.5,
               "gasEur": 0.01,
-              "expectedNetEur": -1801474.24,
+              "expectedNetEur": -1788316.71,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 5000000,
-              "priceImpactPct": 198.65,
+              "priceImpactPct": 198.49,
               "dexFeesEur": 23342.5,
               "gasEur": 0.01,
-              "expectedNetEur": -9244609.91,
+              "expectedNetEur": -9212449.74,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 10000000,
-              "priceImpactPct": 199.32,
+              "priceImpactPct": 199.24,
               "dexFeesEur": 46685,
               "gasEur": 0.01,
-              "expectedNetEur": -18551739.61,
+              "expectedNetEur": -18494942.65,
               "verdict": "NO_GO"
             },
             {
               "sizeUsdg": 25000000,
-              "priceImpactPct": 199.73,
+              "priceImpactPct": 199.7,
               "dexFeesEur": 116712.5,
               "gasEur": 0.01,
-              "expectedNetEur": -46474037.18,
+              "expectedNetEur": -46343064.81,
               "verdict": "NO_GO"
             }
           ],
           "goReady": false,
-          "reason": "NO-GO: spread 1.132% non copre slippage e fee DEX (migliore €-197.48 a 1000 USDG; 10M farebbe €-18551739.61)."
+          "reason": "NO-GO: spread reale 1.662% non copre ancora fee DEX e slippage (nessun prestito avviato, €0 spesi)."
+        },
+        {
+          "id": "0x1E8Fc4_0x4C52B1",
+          "pairLabel": "WETH/USDG",
+          "tokenSymbol": "WETH",
+          "tokenAddress": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+          "quoteSymbol": "USDG",
+          "quoteAddress": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+          "dexBuy": "metric",
+          "dexSell": "metric",
+          "buyPriceUsd": 1604.01,
+          "sellPriceUsd": 1607.79,
+          "spreadPct": 0.24,
+          "poolBuyLiqUsd": 215200,
+          "poolSellLiqUsd": 1640,
+          "optimalSizeUsdg": 1000,
+          "optimalNetEur": -524.1,
+          "forced10mNetEur": -18598519.29,
+          "priceImpactOptimalPct": 55.87,
+          "priceImpact10mPct": 198.93,
+          "gasCostEur": 0.01,
+          "sizeBreakdown": [
+            {
+              "sizeUsdg": 1000,
+              "priceImpactPct": 55.87,
+              "dexFeesEur": 4.67,
+              "gasEur": 0.01,
+              "expectedNetEur": -524.1,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 2500,
+              "priceImpactPct": 77.57,
+              "dexFeesEur": 11.67,
+              "gasEur": 0.01,
+              "expectedNetEur": -1816.91,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 5000,
+              "priceImpactPct": 90.35,
+              "dexFeesEur": 23.34,
+              "gasEur": 0.01,
+              "expectedNetEur": -4230.41,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 10000,
+              "priceImpactPct": 100.93,
+              "dexFeesEur": 46.69,
+              "gasEur": 0.01,
+              "expectedNetEur": -9448.06,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 25000,
+              "priceImpactPct": 115.68,
+              "dexFeesEur": 116.71,
+              "gasEur": 0.01,
+              "expectedNetEur": -27063.84,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 50000,
+              "priceImpactPct": 130.11,
+              "dexFeesEur": 233.43,
+              "gasEur": 0.01,
+              "expectedNetEur": -60866.39,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 100000,
+              "priceImpactPct": 147.36,
+              "dexFeesEur": 466.85,
+              "gasEur": 0.01,
+              "expectedNetEur": -137833.35,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 250000,
+              "priceImpactPct": 169.58,
+              "dexFeesEur": 1167.13,
+              "gasEur": 0.01,
+              "expectedNetEur": -396467.54,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 500000,
+              "priceImpactPct": 182.13,
+              "dexFeesEur": 2334.25,
+              "gasEur": 0.01,
+              "expectedNetEur": -851495.14,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 1000000,
+              "priceImpactPct": 190.2,
+              "dexFeesEur": 4668.5,
+              "gasEur": 0.01,
+              "expectedNetEur": -1778397,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 5000000,
+              "priceImpactPct": 197.88,
+              "dexFeesEur": 23342.5,
+              "gasEur": 0.01,
+              "expectedNetEur": -9250225.59,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 10000000,
+              "priceImpactPct": 198.93,
+              "dexFeesEur": 46685,
+              "gasEur": 0.01,
+              "expectedNetEur": -18598519.29,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 25000000,
+              "priceImpactPct": 199.57,
+              "dexFeesEur": 116712.5,
+              "gasEur": 0.01,
+              "expectedNetEur": -46645902.52,
+              "verdict": "NO_GO"
+            }
+          ],
+          "goReady": false,
+          "reason": "NO-GO: spread reale 0.236% non copre ancora fee DEX e slippage (nessun prestito avviato, €0 spesi)."
+        },
+        {
+          "id": "0x7A3516_0xC2eD0B",
+          "pairLabel": "USDG/WETH",
+          "tokenSymbol": "USDG",
+          "tokenAddress": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+          "quoteSymbol": "WETH",
+          "quoteAddress": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+          "dexBuy": "alandale",
+          "dexSell": "0x4d41822c1804ffF5c038E4905cfd1044121e0E85",
+          "buyPriceUsd": 0.9986,
+          "sellPriceUsd": 1.009,
+          "spreadPct": 1.04,
+          "poolBuyLiqUsd": 9485,
+          "poolSellLiqUsd": 2129,
+          "optimalSizeUsdg": 1000,
+          "optimalNetEur": -609.77,
+          "forced10mNetEur": -18618024.03,
+          "priceImpactOptimalPct": 65.85,
+          "priceImpact10mPct": 199.94,
+          "gasCostEur": 0.01,
+          "sizeBreakdown": [
+            {
+              "sizeUsdg": 1000,
+              "priceImpactPct": 65.85,
+              "dexFeesEur": 4.67,
+              "gasEur": 0.01,
+              "expectedNetEur": -609.77,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 2500,
+              "priceImpactPct": 104.65,
+              "dexFeesEur": 11.67,
+              "gasEur": 0.01,
+              "expectedNetEur": -2430.17,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 5000,
+              "priceImpactPct": 133.77,
+              "dexFeesEur": 23.34,
+              "gasEur": 0.01,
+              "expectedNetEur": -6219.58,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 10000,
+              "priceImpactPct": 158.21,
+              "dexFeesEur": 46.69,
+              "gasEur": 0.01,
+              "expectedNetEur": -14721.37,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 25000,
+              "priceImpactPct": 179.97,
+              "dexFeesEur": 116.71,
+              "gasEur": 0.01,
+              "expectedNetEur": -41883.07,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 50000,
+              "priceImpactPct": 189.25,
+              "dexFeesEur": 233.43,
+              "gasEur": 0.01,
+              "expectedNetEur": -88099.34,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 100000,
+              "priceImpactPct": 194.42,
+              "dexFeesEur": 466.85,
+              "gasEur": 0.01,
+              "expectedNetEur": -181023.18,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 250000,
+              "priceImpactPct": 197.71,
+              "dexFeesEur": 1167.13,
+              "gasEur": 0.01,
+              "expectedNetEur": -460250.52,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 500000,
+              "priceImpactPct": 198.85,
+              "dexFeesEur": 2334.25,
+              "gasEur": 0.01,
+              "expectedNetEur": -925793.69,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 1000000,
+              "priceImpactPct": 199.42,
+              "dexFeesEur": 4668.5,
+              "gasEur": 0.01,
+              "expectedNetEur": -1856944.13,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 5000000,
+              "priceImpactPct": 199.88,
+              "dexFeesEur": 23342.5,
+              "gasEur": 0.01,
+              "expectedNetEur": -9306304.21,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 10000000,
+              "priceImpactPct": 199.94,
+              "dexFeesEur": 46685,
+              "gasEur": 0.01,
+              "expectedNetEur": -18618024.03,
+              "verdict": "NO_GO"
+            },
+            {
+              "sizeUsdg": 25000000,
+              "priceImpactPct": 199.98,
+              "dexFeesEur": 116712.5,
+              "gasEur": 0.01,
+              "expectedNetEur": -46553188.81,
+              "verdict": "NO_GO"
+            }
+          ],
+          "goReady": false,
+          "reason": "NO-GO: spread reale 1.041% non copre ancora fee DEX e slippage (nessun prestito avviato, €0 spesi)."
         }
       ]
     }
   },
-  "lastScanAt": 1798167644198,
+  "lastScanAt": 1798203841360,
   "lastScanOrigin": "live_dexscreener",
   "lastScanError": null,
   "stats": {
-    "totalDiscovered": 2128,
-    "totalAnalyzed": 2128,
-    "totalRejected": 1949,
-    "totalSelected": 54,
-    "scanCycles": 76
+    "totalDiscovered": 2492,
+    "totalAnalyzed": 2492,
+    "totalRejected": 2280,
+    "totalSelected": 60,
+    "scanCycles": 89
   },
   "aiInsights": {},
   "aiCouncil": {
-    "generatedAt": 1798167645621,
-    "cycleCount": 76,
-    "activeAgentsCount": 7,
+    "generatedAt": 1798203842756,
+    "cycleCount": 89,
+    "activeAgentsCount": 11,
     "analyzersPerToken": 100,
-    "marketRegime": "DIFENSIVO",
+    "marketRegime": "SELETTIVO",
     "topSetup": {
-      "symbol": "three",
-      "address": "FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump",
-      "safetyScore": 88,
-      "opportunityScore": 72,
-      "suggestedOrderEur": 2.5,
-      "reason": "Contract Security (98/100) · Risk Management (92/100)"
+      "symbol": "ZOGE",
+      "address": "61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4",
+      "safetyScore": 84,
+      "opportunityScore": 70,
+      "suggestedOrderEur": 2,
+      "reason": "Risk Management (90/100) · Momentum Detection (85/100)"
     },
-    "learnedPattern": "Analizzate 3 chiusure (0% vincenti, netto €-1.79).",
+    "learnedPattern": "Analizzate 5 chiusure (0% vincenti, netto €-3.19).",
     "profitIdeas": [
-      "Introdurre un blocco rigido su qualsiasi candidato con sellable null come ZOGE su Raydium: la simulazione di vendita on-chain deve confermare esito positivo prima di passare a stato APPROVATO, evitando trappole honeypot anche con forte pressione in acquisto (1.045 buy vs 350 sell).",
-      "Ricalibrare i filtri Solana per non scartare a priori profili liquidi e bilanciati come three (safety 88, LP 160.717 USD, +1,55% 1h) e monitorare l'aumento di volume su SOLC (attualmente solo 67 acquisti e 54 vendite in 1h) prima di considerare ingressi prioritari.",
-      "Evitare inseguimenti su estensioni paraboliche con pool sottili: COOLMOON (LP 28.398 USD, +245% 1h) e JESUS (LP 41.233 USD, +436% 1h, +35,14% 5m) vanno tradati in paper solo su ritracciamenti controllati e conferme di struttura, mai sui massimi locali.",
-      "Preferire ingressi solo con pressione buy > sell e bloccare token già oltre +35% in 5m."
+      "Ingresso consentito solo con buy > sell e senza spike verticali oltre +35%.",
+      "Spread round-trip <4%: protegge il margine netto fino a TP1 +20%.",
+      "Zero rischi su pool piccole: nessun prestito parte finché il netto reale non supera +€10."
     ],
-    "geminiPlaybook": {
-      "summary": "Fase attuale puramente difensiva e di raccolta dati: entrambi i wallet sono scollegati (Solana in Paper Trading, storico chiusure vuoto) e Robinhood Chain 4663 è in NO_GO con miglior spread netto negativo (-€2.72) nonostante 64.256.527 USDG disponibili su Morpho 0-fee. Su Solana l'unico setup pulito già approvato è SOLC (ma con volumi lenti), mentre ZOGE presenta sellable null e va bloccato fino a verifica tecnica.",
-      "bestEdge": "Su Solana il miglior edge risiede in token ad alta sicurezza (>=85), LP profonda (>100k USD), sellable confermato true e flusso ordini sano senza estensioni paraboliche (profilo SOLC da 139.751 USD di LP o revisione del filtro su three da 160.717 USD di LP con rapporto acquisti/vendite 2,45). Su Robinhood Chain 4663 l'edge consiste nello sfruttare i flash loan Morpho 0-fee con taglia ottimizzata per massimizzare il profitto assoluto senza generare slippage: 1.000-100.000 USDG su pool piccole o frammentate, scalando verso tagli grandi fino a 10.000.000 USDG solo su pool profonde quando lo spread lordo copre ampiamente fee DEX e gas.",
-      "adjustments": [
-        "Introdurre un blocco rigido su qualsiasi candidato con sellable null come ZOGE su Raydium: la simulazione di vendita on-chain deve confermare esito positivo prima di passare a stato APPROVATO, evitando trappole honeypot anche con forte pressione in acquisto (1.045 buy vs 350 sell).",
-        "Ricalibrare i filtri Solana per non scartare a priori profili liquidi e bilanciati come three (safety 88, LP 160.717 USD, +1,55% 1h) e monitorare l'aumento di volume su SOLC (attualmente solo 67 acquisti e 54 vendite in 1h) prima di considerare ingressi prioritari.",
-        "Evitare inseguimenti su estensioni paraboliche con pool sottili: COOLMOON (LP 28.398 USD, +245% 1h) e JESUS (LP 41.233 USD, +436% 1h, +35,14% 5m) vanno tradati in paper solo su ritracciamenti controllati e conferme di struttura, mai sui massimi locali."
-      ],
-      "caution": "Nessun guadagno è garantito né su Solana né negli arbitraggi Morpho. Operare con zero storico chiusure, pool memecoin sottili o candidati non verificati come ZOGE espone ad alto rischio di perdita improvvisa, slippage severo, scarico rapido sui massimi (COOLMOON, JESUS) e revert/costi gas su spread negativi o erosi da MEV. Tutte le metriche vanno validate prima in simulazione rigorosa prima di impegnare capitale reale.",
-      "model": "gemini-helium",
-      "updatedAt": 1798164390123
-    },
+    "geminiPlaybook": null,
     "agents": [
       {
         "id": "sentinel",
@@ -1332,69 +1734,119 @@
         "role": "Audit contratti SPL, autorità & honeypot",
         "status": "ATTIVO",
         "confidence": 82,
-        "finding": "Scartati 27/28 token ad alto rischio (7 con pericoli contratto/honeypot).",
-        "profitIdea": "8 token superano la verifica vendibilità round-trip su Jupiter prima dell’ingresso.",
-        "updatedAt": 1798167645621
+        "finding": "Scartati 25/28 token a rischio (13 con pericoli contratto/honeypot).",
+        "profitIdea": "8 token superano la verifica vendibilità round-trip su Jupiter.",
+        "updatedAt": 1798203842756
       },
       {
         "id": "velocity",
         "name": "IA Velocity Momentum",
         "role": "Flusso acquirenti & breakout organici",
         "status": "ATTIVO",
-        "confidence": 72,
-        "finding": "three: +-1.4% in 5m con 1018 buy vs 345 sell (1h).",
-        "profitIdea": "Preferire ingressi solo con pressione buy > sell e bloccare token già oltre +35% in 5m.",
-        "updatedAt": 1798167645621
+        "confidence": 70,
+        "finding": "ZOGE: -2.2% (5m), 1020 buy vs 350 sell (1h).",
+        "profitIdea": "Ingresso consentito solo con buy > sell e senza spike verticali oltre +35%.",
+        "updatedAt": 1798203842756
       },
       {
         "id": "microstructure",
         "name": "IA Microstruttura DEX",
         "role": "Liquidità pool, slippage & costi Jupiter",
         "status": "ATTIVO",
+        "confidence": 89,
+        "finding": "Migliore esecuzione su BOME (raydium, LP $8,783,939, drag ~0.71%).",
+        "profitIdea": "Spread round-trip <4%: protegge il margine netto fino a TP1 +20%.",
+        "updatedAt": 1798203842756
+      },
+      {
+        "id": "whale_tracker",
+        "name": "IA Whale & Smart Money",
+        "role": "Concentrazione top holder & accumulo wallet",
+        "status": "ATTIVO",
+        "confidence": 71,
+        "finding": "Forte accumulo su ZOGE: 2.91x buy/sell (1h).",
+        "profitIdea": "Scartare token con un solo wallet sopra il 20% per evitare dump improvvisi.",
+        "updatedAt": 1798203842756
+      },
+      {
+        "id": "volatility_regime",
+        "name": "IA Regime Volatilità",
+        "role": "Oscillazioni 5m/1h & calibrazione stop",
+        "status": "ATTIVO",
+        "confidence": 82,
+        "finding": "Volatilità media 5m: 3.8% (CALMA) · 2 token oltre ±12%.",
+        "profitIdea": "Spazio pulito per target progressivi +20% / +45%.",
+        "updatedAt": 1798203842756
+      },
+      {
+        "id": "liquidity_depth",
+        "name": "IA Profondità Liquidità",
+        "role": "Rapporto volume/TVL & uscita rapida",
+        "status": "ATTIVO",
         "confidence": 88,
-        "finding": "Miglior esecuzione su BOME (raydium, LP $8,526,318, drag ~0.35%).",
-        "profitIdea": "Spread round-trip contenuto (<4%): preserva margine netto su TP1 +20%.",
-        "updatedAt": 1798167645621
+        "finding": "2 pool ≥ $100k · top liquidità BOME ($8,783,939).",
+        "profitIdea": "Liquidità profonda garantisce vendite veloci e protegge dai rug pull improvisi.",
+        "updatedAt": 1798203842756
+      },
+      {
+        "id": "execution_timing",
+        "name": "IA Timing & Esecuzione",
+        "role": "Slippage max, priority fee & anti-MEV",
+        "status": "ATTIVO",
+        "confidence": 76,
+        "finding": "0 setup pronti con slippage ≤ 1.0% · fee priorità 0.0001 SOL.",
+        "profitIdea": "Eseguire solo rotte Jupiter dirette verificate evitando pool con alta latenza.",
+        "updatedAt": 1798203842756
       },
       {
         "id": "edge_miner",
         "name": "IA Edge Miner",
         "role": "Apprendimento statistico da trade chiusi",
         "status": "ATTIVO",
-        "confidence": 72,
-        "finding": "Analizzate 3 chiusure (0% vincenti, netto €-1.79).",
-        "profitIdea": "Usare prese profitto anticipate (+20%) e blocco automatico su pressione vendita.",
-        "updatedAt": 1798167645621
+        "confidence": 82,
+        "finding": "Analizzate 5 chiusure (0% vincenti, netto €-3.19).",
+        "profitIdea": "Privilegiare TP1 rapido (+20%) e blocco automatico su pressione vendita.",
+        "updatedAt": 1798203842756
       },
       {
         "id": "allocator",
         "name": "IA Allocazione Capitale",
         "role": "Gestione SOL reale & 20 posizioni massime",
         "status": "ATTIVO",
-        "confidence": 78,
-        "finding": "Conto SOL Paper (€50.00), max €5.00/ordine · fino a 20 posizioni aperte.",
+        "confidence": 80,
+        "finding": "Modalità Paper (€50.00) · max €5.00/ordine · 1/20 posizioni.",
         "profitIdea": "Collega Phantom SOL per calibrare automaticamente ogni ingresso fino a 20 posizioni.",
-        "updatedAt": 1798167645621
+        "updatedAt": 1798203842756
       },
       {
         "id": "flash_arbitrage",
         "name": "IA Flash Morpho 0-Fee",
         "role": "Robinhood Chain 4663 · prestiti 1k–10M USDG & guard ≥€10",
         "status": "ATTIVO",
+        "confidence": 86,
+        "finding": "Morpho 63.9M USDG pronti · 0 prestiti presi (+€0.00 reali) · attesa GO ≥€10.",
+        "profitIdea": "Zero rischi su pool piccole: nessun prestito parte finché il netto reale non supera +€10.",
+        "updatedAt": 1798203842756
+      },
+      {
+        "id": "cross_dex_arb",
+        "name": "IA Arbitraggio Cross-DEX",
+        "role": "Confronto diretto Uniswap, Aero, Ramses & Sushi",
+        "status": "ATTIVO",
         "confidence": 84,
-        "finding": "NO-GO Miglior spread CASHCAT/WETH: €-5.01 a 1000 USDG (10M farebbe €-17931666.14).",
-        "profitIdea": "Non firmare nulla sotto +€10: su pool piccole 10M perde per slippage, il bot attende o scala 1k–100k.",
-        "updatedAt": 1798167645620
+        "finding": "Migliore coppia direzionale USDG/ETH (uniswap → uniswap): spread reale +1.660%.",
+        "profitIdea": "Confronto rigoroso base/quote nella stessa direzione: zero falsi positivi da pool invertite.",
+        "updatedAt": 1798203842756
       },
       {
         "id": "gemini_strategist",
         "name": "IA Gemini Stratega",
         "role": "Sintesi qualitativa multi-mercato Gemini",
-        "status": "ATTIVO",
-        "confidence": 86,
-        "finding": "Fase attuale puramente difensiva e di raccolta dati: entrambi i wallet sono scollegati (Solana in Paper Trading, storico chiusure vuoto) e Robinhood Chain 4663 è in NO_GO con miglior spread netto negativo (-€2.72) nonostante 64.256.527 USDG disponibili su Morpho 0-fee. Su Solana l'unico setup pulito già approvato è SOLC (ma con volumi lenti), mentre ZOGE presenta sellable null e va bloccato fino a verifica tecnica.",
-        "profitIdea": "Su Solana il miglior edge risiede in token ad alta sicurezza (>=85), LP profonda (>100k USD), sellable confermato true e flusso ordini sano senza estensioni paraboliche (profilo SOLC da 139.751 USD di LP o revisione del filtro su three da 160.717 USD di LP con rapporto acquisti/vendite 2,45). Su Robinhood Chain 4663 l'edge consiste nello sfruttare i flash loan Morpho 0-fee con taglia ottimizzata per massimizzare il profitto assoluto senza generare slippage: 1.000-100.000 USDG su pool piccole o frammentate, scalando verso tagli grandi fino a 10.000.000 USDG solo su pool profonde quando lo spread lordo copre ampiamente fee DEX e gas.",
-        "updatedAt": 1798164390123
+        "status": "IN_STUDIO",
+        "confidence": 65,
+        "finding": "Pronta a sintetizzare i dati reali di tutte le 11 IA quantitative.",
+        "profitIdea": "Premi \"Fai studiare tutte le IA\" per aggiornare il piano strategico sui dati live.",
+        "updatedAt": 1798203842756
       }
     ]
   },

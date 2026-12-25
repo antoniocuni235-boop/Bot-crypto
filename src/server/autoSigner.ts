@@ -185,8 +185,11 @@ export function shouldAutoExecuteFlashLoan(input: FlashAutoGateInput): {
       reason: 'Il signer EVM del server non coincide con owner() on-chain del contratto.',
     };
   }
-  if (input.ethBalance == null || input.ethBalance < 0.0002) {
-    return { allowed: false, reason: 'Gas ETH insufficiente sul wallet EVM bot (min 0.0002 ETH).' };
+  if (input.ethBalance == null || input.ethBalance < 0.00005) {
+    return {
+      allowed: false,
+      reason: 'Gas ETH insufficiente sul wallet EVM bot (min ~0.00005 ETH / ~€0,10; €1–€3 bastano ampiamente).',
+    };
   }
   if (!input.opportunity || !input.opportunity.goReady || input.opportunity.optimalNetEur < input.minProfitEur) {
     return {

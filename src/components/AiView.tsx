@@ -80,7 +80,7 @@ export function AiView({
       <div className="panel-surface gold-hairline rounded-xl p-4 flex items-start gap-3">
         <Info className="w-4 h-4 text-[#E8CA64] shrink-0 mt-0.5" />
         <div className="text-xs text-[#C7CDD8] leading-relaxed">
-          <strong className="text-[#F2F4F7]">Architettura trasparente dei 100 analizzatori + 6 agenti IA:</strong>{' '}
+          <strong className="text-[#F2F4F7]">Architettura trasparente dei 100 analizzatori + 12 agenti IA:</strong>{' '}
           oltre al team multi-IA che studia Setup, Momentum, Liquidità, Rischio e Storico chiusure, ciascun token viene sottoposto a <strong>100 verifiche quantitative deterministiche distinte</strong> distribuite su 12 domini su dati DexScreener, Solana RPC e Jupiter. Quando disponibile, Gemini AI elabora la sintesi strategica senza poter disattivare gli stop di sicurezza.
         </div>
       </div>

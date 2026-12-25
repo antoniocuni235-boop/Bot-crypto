@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { AuditLogEntry, PersistedSystemState } from '../engine/types';
+import { AuditLogEntry, FlashLoanRecord, PersistedSystemState } from '../engine/types';
 import { DEFAULT_RISK_CONFIG } from '../engine/risk';
 import { DEFAULT_OWNER_EVM_CONFIG } from '../engine/flashArb';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'phantom-hunter-state.json');
+const CURRENT_STATE_VERSION = 4;
 
 export function getTodayKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -14,7 +15,15 @@ export function getTodayKey(): string {
 export function createInitialState(): PersistedSystemState {
   const now = Date.now();
   return {
-    stateVersion: 3,
+    stateVersion: CURRENT_STATE_VERSION,
+    systemUptime: {
+      firstStartedAt: now,
+      sessionStartedAt: now,
+      lastTickAt: now,
+      totalWorkingMs: 0,
+      serverBootAt: now,
+    },
+    flashLoanHistory: [],
     riskConfig: { ...DEFAULT_RISK_CONFIG },
     cashEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
     dayStartDate: getTodayKey(),
@@ -40,8 +49,8 @@ export function createInitialState(): PersistedSystemState {
         timestamp: now,
         level: 'SECURITY',
         category: 'Sistema',
-        message: 'Phantom Hunter AI inizializzato in modalità Paper Trading sicura (€50 sperimentali, max €5/ordine).',
-        details: 'Nessuna chiave privata o seed phrase richiesta o memorizzata.',
+        message: 'Phantom Hunter AI avviato 24/7 con 12 IA attive, registro prestiti reali Morpho e protezione anti-rug.',
+        details: 'Nessuna chiave privata o seed phrase richiesta o memorizzata nel browser.',
       },
     ],
     operationalWallet: {
@@ -89,6 +98,7 @@ export function createInitialState(): PersistedSystemState {
 }
 
 export function loadState(): PersistedSystemState {
+  const now = Date.now();
   try {
     if (fs.existsSync(STATE_FILE)) {
       const raw = fs.readFileSync(STATE_FILE, 'utf-8');
@@ -97,6 +107,16 @@ export function loadState(): PersistedSystemState {
       const merged: PersistedSystemState = {
         ...initial,
         ...parsed,
+        systemUptime: {
+          firstStartedAt: parsed.systemUptime?.firstStartedAt ?? parsed.lastMasterStartAt ?? now,
+          sessionStartedAt: now,
+          lastTickAt: now,
+          totalWorkingMs: Number.isFinite(parsed.systemUptime?.totalWorkingMs)
+            ? Math.max(0, parsed.systemUptime!.totalWorkingMs)
+            : 0,
+          serverBootAt: now,
+        },
+        flashLoanHistory: Array.isArray(parsed.flashLoanHistory) ? parsed.flashLoanHistory.slice(0, 200) : [],
         riskConfig: { ...initial.riskConfig, ...(parsed.riskConfig ?? {}) },
         stats: { ...initial.stats, ...(parsed.stats ?? {}) },
         operationalWallet: { ...initial.operationalWallet, ...(parsed.operationalWallet ?? {}) },
@@ -106,27 +126,20 @@ export function loadState(): PersistedSystemState {
         },
         verificationFlags: { ...initial.verificationFlags, ...(parsed.verificationFlags ?? {}) },
       };
-      if (parsed.stateVersion !== 3) {
-        const openInvested = merged.positions.reduce((s, p) => s + p.remainingCostBasisEur, 0);
-        const startCap = merged.riskConfig.startingCapitalEur;
-        merged.stateVersion = 3;
+
+      if ((parsed.stateVersion ?? 0) < CURRENT_STATE_VERSION) {
+        merged.stateVersion = CURRENT_STATE_VERSION;
         merged.riskConfig.maxOpenPositions = 20;
         merged.riskConfig.dailyLossLimitPct = 0;
-        merged.closedTrades = [];
-        merged.aiCouncil = null;
-        merged.cashEur = Math.max(0, Math.round((startCap - openInvested) * 100) / 100);
-        merged.dayStartEquityEur = startCap;
+        merged.riskConfig.autoScannerEnabled = true;
+        merged.riskConfig.autoTradingEnabled = true;
         merged.emergencyStop = false;
         merged.emergencyStopReason = null;
-        merged.equityHistory = [
-          {
-            timestamp: Date.now(),
-            label: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
-            equityEur: Math.round((merged.cashEur + openInvested) * 100) / 100,
-            realizedPnlEur: 0,
-            cashEur: merged.cashEur,
-          },
-        ];
+        // Clear any stale inverted-pair scan (>€1M impossible on Robinhood pools) and stale AI summary
+        if (merged.ownerFlash?.scan && merged.ownerFlash.scan.bestNetEur > 100_000) {
+          merged.ownerFlash.scan = null;
+        }
+        merged.aiCouncil = null;
         saveState(merged);
       }
       return merged;
@@ -135,6 +148,51 @@ export function loadState(): PersistedSystemState {
     console.error('[Store] Failed to load state, using fresh state:', err);
   }
   return createInitialState();
+}
+
+export function tickWorkingUptime(state: PersistedSystemState, now = Date.now()): void {
+  if (!state.systemUptime) {
+    state.systemUptime = {
+      firstStartedAt: now,
+      sessionStartedAt: now,
+      lastTickAt: now,
+      totalWorkingMs: 0,
+      serverBootAt: now,
+    };
+    return;
+  }
+  const delta = now - state.systemUptime.lastTickAt;
+  // Accumulate only healthy bounded intervals (max 10 min gap) so clock jumps never inflate hours
+  if (!state.emergencyStop && delta > 0 && delta <= 600_000) {
+    state.systemUptime.totalWorkingMs += delta;
+  }
+  state.systemUptime.lastTickAt = now;
+}
+
+export function appendFlashLoanRecord(
+  state: PersistedSystemState,
+  record: Omit<FlashLoanRecord, 'id' | 'timestamp'> & { timestamp?: number }
+): FlashLoanRecord {
+  const full: FlashLoanRecord = {
+    id: `fl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: record.timestamp ?? Date.now(),
+    chainId: record.chainId,
+    pairLabel: record.pairLabel,
+    dexBuy: record.dexBuy,
+    dexSell: record.dexSell,
+    amountUsdg: record.amountUsdg,
+    netProfitEur: record.netProfitEur,
+    gasEur: record.gasEur,
+    status: record.status,
+    txHash: record.txHash,
+    note: record.note,
+  };
+  if (!Array.isArray(state.flashLoanHistory)) state.flashLoanHistory = [];
+  state.flashLoanHistory.unshift(full);
+  if (state.flashLoanHistory.length > 200) {
+    state.flashLoanHistory = state.flashLoanHistory.slice(0, 200);
+  }
+  return full;
 }
 
 export function saveState(state: PersistedSystemState): void {

@@ -107,6 +107,30 @@ export default function App() {
     return () => clearInterval(id);
   }, [fetchState]);
 
+  // Silent auto-reconnect for previously trusted Phantom wallet on page load (no popup)
+  const [autoConnectTried, setAutoConnectTried] = useState(false);
+  useEffect(() => {
+    if (autoConnectTried || !state) return;
+    setAutoConnectTried(true);
+    if (!state.operationalWallet.connectedAddress && getPhantomProvider()) {
+      void connectPhantomWallet(true)
+        .then((pubkey) => {
+          if (!pubkey) return;
+          return fetch('/api/wallet/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ address: pubkey, walletRole: 'operational' }),
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d?.state) setState(d.state);
+              if (d?.metrics) setMetrics(d.metrics);
+            });
+        })
+        .catch(() => undefined);
+    }
+  }, [autoConnectTried, state]);
+
   const effectiveAiMint = selectedAiMint ?? evaluatedTokens[0]?.token.address ?? null;
 
   useEffect(() => {
@@ -336,13 +360,13 @@ export default function App() {
       const scan = data.state?.ownerFlash?.scan;
       const flashSummary = scan
         ? scan.status === 'GO'
-          ? `Prestito Morpho GO (+€${scan.bestNetEur.toFixed(2)}) pronto per 1 firma!`
-          : `Prestiti Morpho attivi H24 (miglior spread €${scan.bestNetEur.toFixed(2)}, attesa ≥€${data.state?.ownerFlash?.config.minProfitEur ?? 10})`
+          ? `Prestito Morpho GO (+€${scan.bestNetEur.toFixed(2)}) pronto per firma!`
+          : `Prestiti Morpho attivi H24 (in attesa GO ≥€${data.state?.ownerFlash?.config.minProfitEur ?? 10})`
         : 'Prestiti Morpho attivi H24';
 
       notify(
         'ok',
-        `Tutto avviato: Bot Solana (${data.state.riskConfig.mode === 'live_assisted' ? 'Live' : 'Paper'}, max ${data.state.riskConfig.maxOpenPositions} pos.), ${data.state.aiCouncil?.agents?.length ?? 7} IA e ${flashSummary}.`
+        `Tutto avviato: Bot Solana (${data.state.riskConfig.mode === 'live_assisted' ? 'Live' : 'Paper'}, max ${data.state.riskConfig.maxOpenPositions} pos.), ${data.state.aiCouncil?.agents?.length ?? 12} IA e ${flashSummary}.`
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Errore avvio unificato');
@@ -362,8 +386,8 @@ export default function App() {
       notify(
         'ok',
         data.geminiWarning
-          ? `6 IA quantitative aggiornate (${data.geminiWarning}).`
-          : `Tutte le IA (${data.aiCouncil?.activeAgentsCount ?? 7} agenti) hanno completato lo studio su mercato e storico.`
+          ? `11 IA quantitative aggiornate (${data.geminiWarning}).`
+          : `Tutte le IA (${data.aiCouncil?.activeAgentsCount ?? 12} agenti) hanno completato lo studio su mercato e storico.`
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Errore studio multi-IA');
@@ -627,7 +651,30 @@ export default function App() {
         contractAddress: prep.to,
         data: prep.data,
       });
-      notify('ok', `Flash Loan Morpho firmato e inviato (${fmtAddr(txHash, 6, 4)})!`);
+      notify('ok', `Flash Loan Morpho firmato (${fmtAddr(txHash, 6, 4)}). Verifica ricevuta on-chain…`);
+
+      const confRes = await fetch('/api/owner/confirm-flash-tx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          txHash,
+          pairLabel: prep.opportunity?.pairLabel ?? 'USDG/WETH',
+          dexBuy: prep.opportunity?.dexBuy ?? 'uniswap',
+          dexSell: prep.opportunity?.dexSell ?? 'uniswap',
+          amountUsdg: prep.opportunity?.optimalSizeUsdg ?? 0,
+          expectedProfitEur: prep.opportunity?.optimalNetEur ?? 0,
+          gasEur: prep.opportunity?.gasCostEur ?? 0,
+        }),
+      });
+      const conf = await confRes.json();
+      if (conf?.state) setState(conf.state);
+      if (conf?.autoSigner) setAutoSigner(conf.autoSigner);
+      notify(
+        conf?.confirmed ? 'ok' : 'err',
+        conf?.confirmed
+          ? `Prestito Morpho confermato on-chain! Profitto registrato: +€${Number(conf.record?.netProfitEur ?? 0).toFixed(2)}.`
+          : conf?.record?.note || `Esito transazione Flash Loan salvato nel registro.`
+      );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Esecuzione Flash Loan annullata o bloccata');
     } finally {

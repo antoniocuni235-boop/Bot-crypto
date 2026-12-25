@@ -9,7 +9,7 @@ import {
 } from 'recharts';
 import { ArrowUpRight, CheckCircle2, Clock, Rocket, ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react';
 import { AutoSignerStatus, PendingLiveOrder, PersistedSystemState, Position } from '../engine/types';
-import { fmtAddr, fmtDateTime, fmtEur, fmtPct, fmtPriceUsd, fmtUsdCompact } from '../utils/format';
+import { fmtAddr, fmtDateTime, fmtDuration, fmtEur, fmtPct, fmtPriceUsd, fmtUsdCompact } from '../utils/format';
 import { AiCouncilSection } from './AiCouncilSection';
 
 export interface PortfolioMetrics {
@@ -71,6 +71,16 @@ export function OverviewView({
   const solBotRunning = !state.emergencyStop && riskConfig.autoScannerEnabled && riskConfig.autoTradingEnabled;
   const flashMonitorRunning = !state.emergencyStop && (ownerFlash?.config.autoMonitorEnabled !== false);
   const flashScan = ownerFlash?.scan ?? null;
+  const flashHistory = state.flashLoanHistory ?? [];
+  const confirmedLoans = flashHistory.filter((l) => l.status === 'CONFIRMED');
+  const confirmedLoanProfitEur = confirmedLoans.reduce((sum, l) => sum + l.netProfitEur, 0);
+  const confirmedLoanVolumeUsdg = confirmedLoans.reduce((sum, l) => sum + l.amountUsdg, 0);
+  const workingMs = state.systemUptime?.totalWorkingMs ?? 0;
+  const ethBalance = ownerFlash?.config.ethBalance ?? null;
+  const ethEurValue =
+    ethBalance != null ? ethBalance * (flashScan?.ethPriceUsd ?? 1600) * riskConfig.usdEurRate : null;
+  const hasEthGas = ethBalance != null && ethBalance >= 0.00005;
+  const aiCount = state.aiCouncil?.agents?.length ?? 12;
   const allRunning = solBotRunning && flashMonitorRunning;
 
   return (
@@ -83,14 +93,14 @@ export function OverviewView({
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-display text-sm sm:text-base font-bold text-[#F2F4F7]">
-              Sistema Automatico 24/7 (Bot Solana + 7 IA + Prestiti Morpho)
+              Sistema Automatico 24/7 (Bot Solana + {aiCount} IA + Prestiti Morpho)
             </h2>
             <span
               className={`font-mono text-[11px] font-semibold ${
                 allRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'
               }`}
             >
-              {allRunning ? 'TUTTI I BOT ATTIVI' : 'PRONTO ALL’AVVIO'}
+              {allRunning ? 'ATTIVO ANCHE SE CHIUDI PHANTOM' : 'PRONTO ALL’AVVIO'}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#9BA3B0]">
@@ -103,7 +113,12 @@ export function OverviewView({
             <span aria-hidden="true" className="hidden sm:inline">·</span>
             <span>
               Intelligenze:{' '}
-              <strong className="text-[#E8CA64]">{state.aiCouncil?.agents?.length ?? 7} IA attive</strong>
+              <strong className="text-[#E8CA64]">{aiCount} IA attive</strong>
+            </span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span>
+              Ore lavorate:{' '}
+              <strong className="font-mono text-[#10B981] tabular-nums">{fmtDuration(workingMs)}</strong>
             </span>
             <span aria-hidden="true" className="hidden sm:inline">·</span>
             <button
@@ -112,12 +127,12 @@ export function OverviewView({
               className="hover:underline text-left"
             >
               Prestiti Morpho 0-Fee:{' '}
-              <strong className={flashScan?.status === 'GO' ? 'text-[#10B981]' : 'text-[#E8CA64]'}>
-                {flashScan
-                  ? flashScan.status === 'GO'
-                    ? `GO +€${flashScan.bestNetEur.toFixed(2)}`
-                    : `Attivo H24 (migliore €${flashScan.bestNetEur.toFixed(2)} · attesa ≥€${ownerFlash?.config.minProfitEur ?? 10})`
-                  : 'Attivo H24'}
+              <strong className={flashScan?.status === 'GO' ? 'text-[#10B981]' : confirmedLoans.length > 0 ? 'text-[#10B981]' : 'text-[#E8CA64]'}>
+                {flashScan?.status === 'GO'
+                  ? `GO +€${flashScan.bestNetEur.toFixed(2)}`
+                  : confirmedLoans.length > 0
+                  ? `${confirmedLoans.length} presi · ${fmtEur(confirmedLoanProfitEur, true)}`
+                  : `In attesa GO ≥€${ownerFlash?.config.minProfitEur ?? 10} (0 presi · €0 persi)`}
               </strong>
             </button>
             <span aria-hidden="true" className="hidden sm:inline">·</span>
@@ -173,10 +188,34 @@ export function OverviewView({
               ? `${realSol.toFixed(4)} SOL · Spend. ${fmtEur(liveSpendableEur)}`
               : `Disp. ${fmtEur(metrics.cashEur)} · Inv. ${fmtEur(metrics.investedEur)}`}
           </p>
+          {ethBalance != null && (
+            <p className="mt-0.5 text-[11px] text-[#9BA3B0] tabular-nums">
+              Gas Morpho ETH: {fmtEur(ethEurValue ?? 0)} ({hasEthGas ? 'ok' : 'basso'})
+            </p>
+          )}
         </div>
 
         <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Profitto / perdita netta</p>
+          <p className="text-xs text-[#9BA3B0]">Prestiti Morpho reali</p>
+          <p
+            className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${
+              confirmedLoanProfitEur > 0 ? 'text-[#10B981]' : 'text-[#F2F4F7]'
+            }`}
+          >
+            {fmtEur(confirmedLoanProfitEur, confirmedLoanProfitEur > 0)}
+          </p>
+          <button
+            type="button"
+            onClick={onOpenOwner}
+            className="mt-1 text-xs text-[#7B8494] hover:text-[#E8CA64] tabular-nums text-left"
+          >
+            {confirmedLoans.length} presi
+            {confirmedLoanVolumeUsdg > 0 ? ` · ${fmtUsdCompact(confirmedLoanVolumeUsdg)}` : ' · 0 perdite'}
+          </button>
+        </div>
+
+        <div className="panel-surface rounded-xl p-4">
+          <p className="text-xs text-[#9BA3B0]">Profitto bot Solana</p>
           <p
             className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${
               netPositive ? 'text-[#10B981]' : 'text-[#EF4444]'
@@ -185,29 +224,19 @@ export function OverviewView({
             {fmtEur(metrics.totalNetPnlEur, true)}
           </p>
           <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
-            Fee e costi: {fmtEur(metrics.totalFeesEur)}
+            {closedTrades.length} chiuse ({metrics.winRatePct.toFixed(0)}% win) · {positions.length}/{riskConfig.maxOpenPositions} aperte
           </p>
         </div>
 
         <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Operazioni vincenti</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#E8CA64]">
-            {metrics.winRatePct.toFixed(0)}%
-          </p>
-          <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
-            {closedTrades.length} chiuse · {positions.length}/{riskConfig.maxOpenPositions} aperte
-          </p>
-        </div>
-
-        <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Drawdown massimo</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#F2F4F7]">
-            {metrics.maxDrawdownPct.toFixed(1)}%
+          <p className="text-xs text-[#9BA3B0]">Ore di lavoro H24</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#10B981]">
+            {fmtDuration(workingMs)}
           </p>
           <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
             {riskConfig.dailyLossLimitPct > 0
               ? `Stop giornaliero: ${metrics.dailyLossPct.toFixed(1)}% / ${riskConfig.dailyLossLimitPct}%`
-              : 'Stop giornaliero: Disattivato (€5 tolto)'}
+              : 'Stop giornaliero: Disattivato'}
           </p>
         </div>
 

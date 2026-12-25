@@ -66,3 +66,15 @@ export function fmtAgo(ts: number | null | undefined): string {
   if (min < 60) return `${min}m fa`;
   return `${Math.round(min / 60)}h fa`;
 }
+
+export function fmtDuration(ms: number | null | undefined): string {
+  if (!ms || !Number.isFinite(ms) || ms < 1000) return '0m';
+  const totalSec = Math.floor(ms / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  if (days > 0) return `${days}g ${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  if (mins > 0) return `${mins}m`;
+  return `${totalSec}s`;
+}

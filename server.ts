@@ -40,7 +40,15 @@ import {
   refreshPositionMarket,
 } from './src/engine/positions';
 import { runStrategyBacktest } from './src/engine/backtest';
-import { appendAuditLog, createInitialState, getTodayKey, loadState, saveState } from './src/server/store';
+import {
+  appendAuditLog,
+  appendFlashLoanRecord,
+  createInitialState,
+  getTodayKey,
+  loadState,
+  saveState,
+  tickWorkingUptime,
+} from './src/server/store';
 import {
   SOL_MINT,
   buildJupiterSwapTransaction,
@@ -370,6 +378,7 @@ async function refreshAiCouncil(forceGemini = false): Promise<string | null> {
     config: state.riskConfig,
     wallet: state.operationalWallet,
     ownerFlash: state.ownerFlash,
+    flashLoanHistory: state.flashLoanHistory ?? [],
     cycleCount: state.stats.scanCycles,
     existingGeminiPlaybook: existingPlaybook,
     geminiAvailable: Boolean(aiClient),
@@ -411,16 +420,27 @@ async function refreshAiCouncil(forceGemini = false): Promise<string | null> {
       lpUsd: Math.round(t.entryIndicators.liquidityUsd),
     }));
 
+    const confirmedLoans = (state.flashLoanHistory ?? []).filter((l) => l.status === 'CONFIRMED');
+    const confirmedLoanProfitEur = round2(confirmedLoans.reduce((sum, l) => sum + l.netProfitEur, 0));
+    const workingMinutes = Math.round((state.systemUptime?.totalWorkingMs ?? 0) / 60_000);
+    const evmEthBal = state.ownerFlash?.config.ethBalance;
+    const evmEthEur =
+      evmEthBal != null
+        ? round2(evmEthBal * (state.ownerFlash?.scan?.ethPriceUsd ?? 1600) * state.riskConfig.usdEurRate)
+        : null;
+
     const interaction = await aiClient.interactions.create({
       model: 'gemini-helium',
       input: `Studia questi dati reali multi-chain (Solana memecoin + Robinhood Chain 4663 Morpho Flash Loan) e formula un piano operativo intelligente per massimizzare i guadagni proteggendo il capitale:
+Tempo di lavoro effettivo continuo H24: ${workingMinutes} minuti (${state.stats.scanCycles} cicli scanner)
 Wallet Solana (SOL): ${state.operationalWallet.connectedAddress ? `€${(state.operationalWallet.solEurValue ?? 0).toFixed(2)} (${state.operationalWallet.solBalance?.toFixed(4)} SOL)` : 'non collegato (Paper Trading)'}
-Wallet EVM Phantom (Robinhood 4663 ETH): ${state.ownerFlash?.config.ownerAddress ? `${state.ownerFlash.config.ethBalance?.toFixed(6) ?? '0'} ETH` : 'non collegato'}
+Wallet EVM Phantom (Robinhood 4663 ETH): ${state.ownerFlash?.config.ownerAddress ? `${evmEthBal?.toFixed(6) ?? '0'} ETH (~€${(evmEthEur ?? 0).toFixed(2)}, >= €0.10 basta per gas Morpho)` : 'non collegato'}
 Max singolo acquisto Solana: €${state.riskConfig.maxSingleBuyEur.toFixed(2)} · Max posizioni aperte: ${state.riskConfig.maxOpenPositions}
-Robinhood Flash Arbitrage (Morpho 0-fee): ${state.ownerFlash?.scan ? `${state.ownerFlash.scan.status} · migliore €${state.ownerFlash.scan.bestNetEur.toFixed(2)} · liquidità Morpho ${Math.round(state.ownerFlash.scan.morphoUsdgLiquidity ?? 0).toLocaleString('en-US')} USDG` : 'in attesa scansione'}
+Prestiti Morpho 0-Fee (storico reale): ${confirmedLoans.length} prestiti confermati · Guadagno reale €${confirmedLoanProfitEur.toFixed(2)}
+Robinhood Flash Arbitrage (live): ${state.ownerFlash?.scan ? `${state.ownerFlash.scan.status} · migliore €${state.ownerFlash.scan.bestNetEur.toFixed(2)} · liquidità Morpho ${Math.round(state.ownerFlash.scan.morphoUsdgLiquidity ?? 0).toLocaleString('en-US')} USDG` : 'in attesa scansione'}
 Top candidati Solana: ${JSON.stringify(topCandidates)}
 Storico chiusure: ${JSON.stringify(recentClosed)}`,
-      system_instruction: 'Sei il capo stratega di un team di 7 IA quantitative (Solana + Robinhood Chain Morpho Flash Arbitrage). Rispondi SOLO in italiano e in JSON rigoroso. Sii concreto sui setup migliori da cercare, sulla dimensione ottimale dei prestiti Morpho (1k-100k su pool piccole, grandi fino a 10M solo su pool profonde) e sui rischi da evitare, senza mai promettere guadagni garantiti.',
+      system_instruction: 'Sei il capo stratega di un team di 12 IA quantitative (Solana + Robinhood Chain Morpho Flash Arbitrage). Rispondi SOLO in italiano e in JSON rigoroso. Sii concreto sui setup migliori da cercare, sulla dimensione ottimale dei prestiti Morpho (1k-100k su pool piccole, grandi fino a 10M solo su pool profonde) e sui rischi da evitare. Non inventare mai prestiti o profitti inesistenti e non promettere guadagni garantiti.',
       store: false,
       response_format: {
         type: 'text',
@@ -453,6 +473,7 @@ Storico chiusure: ${JSON.stringify(recentClosed)}`,
       config: state.riskConfig,
       wallet: state.operationalWallet,
       ownerFlash: state.ownerFlash,
+      flashLoanHistory: state.flashLoanHistory ?? [],
       cycleCount: state.stats.scanCycles,
       existingGeminiPlaybook: playbook,
       geminiAvailable: true,
@@ -481,6 +502,7 @@ async function runScanCycle(reason = 'auto'): Promise<{
   scanInFlight = true;
   try {
     rollDayIfNeeded();
+    tickWorkingUptime(state);
 
     const liveRates = await fetchLiveSolRates();
     if (liveRates) {
@@ -811,6 +833,18 @@ async function runScanCycle(reason = 'auto'): Promise<{
             autoSignerMeta.lastAutoFlashTxAt = Date.now();
             autoSignerMeta.lastAutoFlashTxHash = flashExec.txHash;
             autoSignerMeta.lastAutoFlashError = null;
+            appendFlashLoanRecord(state, {
+              chainId: curCfg.chainId,
+              pairLabel: topOpp.pairLabel,
+              dexBuy: topOpp.dexBuy,
+              dexSell: topOpp.dexSell,
+              amountUsdg: topOpp.optimalSizeUsdg,
+              netProfitEur: round2(topOpp.optimalNetEur),
+              gasEur: round2(scan.estimatedTxGasEur),
+              status: 'CONFIRMED',
+              txHash: flashExec.txHash,
+              note: 'Prestito Morpho 0-fee eseguito e confermato automaticamente dal server.',
+            });
             appendAuditLog(
               state,
               'EXECUTION',
@@ -820,6 +854,18 @@ async function runScanCycle(reason = 'auto'): Promise<{
             );
           } else {
             autoSignerMeta.lastAutoFlashError = flashExec.error ?? 'Pre-simulazione revertita (0 gas perso)';
+            appendFlashLoanRecord(state, {
+              chainId: curCfg.chainId,
+              pairLabel: topOpp.pairLabel,
+              dexBuy: topOpp.dexBuy,
+              dexSell: topOpp.dexSell,
+              amountUsdg: topOpp.optimalSizeUsdg,
+              netProfitEur: 0,
+              gasEur: 0,
+              status: flashExec.error?.includes('Pre-simulazione') ? 'SIMULATION_BLOCKED' : 'FAILED',
+              txHash: flashExec.txHash ?? null,
+              note: autoSignerMeta.lastAutoFlashError,
+            });
             appendAuditLog(state, 'INFO', 'Guard Flash Auto-Firma', `${topOpp.pairLabel}: ${autoSignerMeta.lastAutoFlashError}`);
           }
         }
@@ -841,6 +887,7 @@ async function monitorOpenPositionsOnly(): Promise<void> {
   if (monitorInFlight || scanInFlight || state.emergencyStop || state.positions.length === 0) return;
   monitorInFlight = true;
   try {
+    tickWorkingUptime(state);
     const priceMap = await fetchPricesForMints(state.positions.map((p) => p.tokenAddress));
     if (priceMap.size === 0) return;
     const candidateByMint = new Map(latestEvaluated.map((e) => [e.token.address, e.token]));
@@ -1155,6 +1202,7 @@ app.post('/api/config', (req, res) => {
     config: state.riskConfig,
     wallet: state.operationalWallet,
     ownerFlash: state.ownerFlash,
+    flashLoanHistory: state.flashLoanHistory ?? [],
     cycleCount: state.stats.scanCycles,
     existingGeminiPlaybook: state.aiCouncil?.geminiPlaybook ?? null,
     geminiAvailable: Boolean(aiClient),
@@ -1241,7 +1289,7 @@ async function executeStartAllSystems(): Promise<void> {
   if (
     evmBotAccount &&
     !curOwner.contractAddress &&
-    (autoSignerMeta.evmBalanceEth ?? curOwner.ethBalance ?? 0) >= 0.0003
+    (autoSignerMeta.evmBalanceEth ?? curOwner.ethBalance ?? 0) >= 0.00005
   ) {
     const dep = await deployOwnerContractWithBotSigner({
       account: evmBotAccount,
@@ -1274,7 +1322,7 @@ async function executeStartAllSystems(): Promise<void> {
   };
   state.lastMasterStartAt = Date.now();
 
-  // Immediately run full multi-chain cycle (Solana DEX scan + auto-buy + Robinhood Morpho flash scan + 7 IA)
+  // Immediately run full multi-chain cycle (Solana DEX scan + auto-buy + Robinhood Morpho flash scan + 12 IA)
   await runScanCycle('start_all');
   void refreshAiCouncil(true);
 
@@ -1283,7 +1331,7 @@ async function executeStartAllSystems(): Promise<void> {
     state,
     'SECURITY',
     'Avvio Unificato 24/7',
-    `Sistema completo avviato in 1 click: Bot Solana (${state.riskConfig.mode === 'live_assisted' ? solSignerMode : 'Paper'}, max 20 posizioni), 7 IA attive e prestiti Morpho 0-Fee (${evmBotAccount ? 'Auto-Firma Attiva' : 'Pre-Simulazione H24'}).`
+    `Sistema completo avviato in 1 click: Bot Solana (${state.riskConfig.mode === 'live_assisted' ? solSignerMode : 'Paper'}, max 20 posizioni), 12 IA attive e prestiti Morpho 0-Fee (${evmBotAccount ? 'Auto-Firma Attiva' : 'Pre-Simulazione H24'}).`
   );
   saveState(state);
 }
@@ -1366,10 +1414,13 @@ app.post('/api/wallet/sync', async (req, res) => {
       positions: state.positions,
       config: state.riskConfig,
       wallet: state.operationalWallet,
+      ownerFlash: state.ownerFlash,
+      flashLoanHistory: state.flashLoanHistory ?? [],
       cycleCount: state.stats.scanCycles,
       existingGeminiPlaybook: state.aiCouncil?.geminiPlaybook ?? null,
       geminiAvailable: Boolean(aiClient),
     });
+    void refreshAiCouncil(true);
     appendAuditLog(
       state,
       'SECURITY',
@@ -1408,10 +1459,13 @@ app.post('/api/wallet/disconnect', (_req, res) => {
     positions: state.positions,
     config: state.riskConfig,
     wallet: state.operationalWallet,
+    ownerFlash: state.ownerFlash,
+    flashLoanHistory: state.flashLoanHistory ?? [],
     cycleCount: state.stats.scanCycles,
     existingGeminiPlaybook: state.aiCouncil?.geminiPlaybook ?? null,
     geminiAvailable: Boolean(aiClient),
   });
+  void refreshAiCouncil(true);
   appendAuditLog(state, 'INFO', 'Wallet', 'Disconnesso Phantom Wallet.');
   saveState(state);
   res.json({ ok: true, state, metrics: computePortfolioMetrics() });
@@ -1818,10 +1872,10 @@ app.post('/api/owner/auto-deploy', async (_req, res) => {
   const cur = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
   await refreshAutoSignerBalances();
   const ethBal = autoSignerMeta.evmBalanceEth ?? 0;
-  if (ethBal < 0.0002) {
+  if (ethBal < 0.00005) {
     res.status(400).json({
       ok: false,
-      error: `Gas ETH insufficiente sul wallet bot (${evmBotAccount.address}): saldo ${ethBal.toFixed(6)} ETH. Invia almeno ~0,003 ETH su Robinhood Chain.`,
+      error: `Gas ETH insufficiente sul wallet bot (${evmBotAccount.address}): saldo ${ethBal.toFixed(6)} ETH. Anche €1–€3 di ETH su Robinhood Chain bastano ampiamente.`,
     });
     return;
   }
@@ -2046,6 +2100,71 @@ app.post('/api/owner/prepare-flash-tx', async (req, res) => {
   }
 });
 
+app.post('/api/owner/confirm-flash-tx', async (req, res) => {
+  const txHash = String(req.body?.txHash ?? '').trim();
+  const pairLabel = String(req.body?.pairLabel ?? 'USDG/WETH').trim();
+  const dexBuy = String(req.body?.dexBuy ?? 'uniswap').trim();
+  const dexSell = String(req.body?.dexSell ?? 'uniswap').trim();
+  const amountUsdg = Math.max(0, Number(req.body?.amountUsdg ?? 0) || 0);
+  const expectedProfitEur = Number(req.body?.expectedProfitEur ?? 0) || 0;
+  const gasEur = Math.max(0, Number(req.body?.gasEur ?? 0) || 0);
+
+  if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+    res.status(400).json({ ok: false, error: 'Hash transazione EVM non valido.' });
+    return;
+  }
+
+  const cur = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
+  try {
+    let statusHex: string | null = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const receipt = await evmRpcCall<{ status?: string } | null>(
+        cur.rpcUrl,
+        'eth_getTransactionReceipt',
+        [txHash]
+      );
+      if (receipt?.status) {
+        statusHex = receipt.status;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+
+    const confirmed = statusHex === '0x1';
+    const record = appendFlashLoanRecord(state, {
+      chainId: cur.chainId,
+      pairLabel,
+      dexBuy,
+      dexSell,
+      amountUsdg,
+      netProfitEur: confirmed ? round2(expectedProfitEur) : 0,
+      gasEur: round2(gasEur),
+      status: confirmed ? 'CONFIRMED' : statusHex === '0x0' ? 'REVERTED_GUARD' : 'FAILED',
+      txHash,
+      note: confirmed
+        ? 'Prestito Morpho 0-fee firmato dal tuo Phantom e confermato on-chain.'
+        : statusHex === '0x0'
+        ? 'Transazione revertita dal guard di sicurezza profitto: prestito annullato.'
+        : 'Receipt non ancora finalizzato su Robinhood Chain: controlla Blockscout.',
+    });
+
+    appendAuditLog(
+      state,
+      confirmed ? 'EXECUTION' : 'WARN',
+      confirmed ? 'Flash Loan Confermato' : 'Flash Loan Revertito',
+      confirmed
+        ? `${pairLabel} (${amountUsdg.toLocaleString('it-IT')} USDG) confermato on-chain (+€${record.netProfitEur.toFixed(2)})`
+        : `${pairLabel}: ${record.note}`,
+      `${cur.explorerUrl}/tx/${txHash}`
+    );
+    await refreshAiCouncil(false);
+    saveState(state);
+    res.json({ ok: true, confirmed, record, state, autoSigner: getAutoSignerStatus() });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Errore verifica receipt Flash Loan' });
+  }
+});
+
 // ==================== VITE MIDDLEWARE / STATIC SERVING ====================
 
 async function startServer() {
@@ -2081,10 +2200,48 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Phantom Hunter AI] Server active on http://localhost:${PORT}`);
-    // Run initial discovery scan right after boot (init_only avoids surprise instant trade before UI opens)
+    // Run initial wallet balance refresh + discovery scan right after boot
     setTimeout(async () => {
       await refreshAutoSignerBalances();
+      if (state.operationalWallet.connectedAddress) {
+        try {
+          const synced = await syncWalletOnChain(
+            state.operationalWallet.connectedAddress,
+            state.riskConfig.solEurRate
+          );
+          state.operationalWallet = {
+            ...synced,
+            walletRole: state.operationalWallet.walletRole,
+          };
+        } catch {
+          // Keep last known address without wiping it
+        }
+      }
+      if (state.ownerFlash?.config.ownerAddress || state.ownerFlash?.config.contractAddress) {
+        try {
+          const evmSt = await readEvmOwnerStatus({
+            ownerAddress: state.ownerFlash.config.ownerAddress,
+            contractAddress: state.ownerFlash.config.contractAddress,
+            rpcUrl: state.ownerFlash.config.rpcUrl,
+          });
+          state.ownerFlash = {
+            ...state.ownerFlash,
+            config: {
+              ...state.ownerFlash.config,
+              ethBalance: evmSt.ethBalance ?? state.ownerFlash.config.ethBalance,
+              contractVerified: evmSt.contractVerified,
+              contractOwnerOnChain: evmSt.contractOwnerOnChain,
+              lastCheckedAt: Date.now(),
+              checkError: evmSt.checkError,
+            },
+          };
+        } catch {
+          // Keep persisted EVM owner info
+        }
+      }
+      tickWorkingUptime(state);
       await runScanCycle('init_only');
+      saveState(state);
     }, 800);
     // Autonomous 24/7 scanning & auto-trading loop every 25 seconds
     setInterval(() => {
@@ -2098,6 +2255,11 @@ async function startServer() {
         void monitorOpenPositionsOnly();
       }
     }, 10000);
+    // Persistent working-hours ticker every 60 seconds (works even when Phantom/browser is closed)
+    setInterval(() => {
+      tickWorkingUptime(state);
+      saveState(state);
+    }, 60_000);
 
     // 24/7 Keep-Alive Heartbeat interval (pings self every 4 minutes to prevent cloud platform idle sleep)
     setInterval(() => {

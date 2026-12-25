@@ -385,10 +385,12 @@ test('adaptive wallet sizing and multi-agent AI council scale to real wallet bal
     geminiAvailable: true,
   });
 
-  assert.equal(report.agents.length, 7);
+  assert.equal(report.agents.length, 12);
   assert.equal(report.topSetup?.symbol, 'NOVA');
   assert.ok(report.agents.some((a) => a.id === 'allocator' && a.finding.includes('€205.00')));
   assert.ok(report.agents.some((a) => a.id === 'flash_arbitrage'));
+  assert.ok(report.agents.some((a) => a.id === 'cross_dex_arb'));
+  assert.ok(report.agents.some((a) => a.id === 'whale_tracker'));
   assert.ok(report.profitIdeas.length >= 2);
 });
 
@@ -433,6 +435,42 @@ test('Morpho 0-fee flash-loan optimizer rejects 10M on small Robinhood pools, pi
   assert.ok(shallowOpp.forced10mNetEur < -100_000);
   assert.ok(shallowOpp.optimalSizeUsdg <= 100_000);
   assert.ok(shallowOpp.optimalNetEur < 10);
+
+  // Regression guard: inverted USDG/WETH ($0.997) vs WETH/USDG ($1608) pools must NEVER be paired together!
+  const invertedReport = evaluateCrossDexFlashArb({
+    pools: [
+      {
+        dexId: 'sushiswap',
+        pairAddress: '0x5555555555555555555555555555555555555555',
+        tokenSymbol: 'USDG',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        quoteSymbol: 'WETH',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        priceUsd: 0.9974,
+        liquidityUsd: 800_000,
+        volume24hUsd: 400_000,
+      },
+      {
+        dexId: 'metric',
+        pairAddress: '0x6666666666666666666666666666666666666666',
+        tokenSymbol: 'WETH',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        quoteSymbol: 'USDG',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        priceUsd: 1608.21,
+        liquidityUsd: 900_000,
+        volume24hUsd: 500_000,
+      },
+    ],
+    minProfitEur: 10,
+    usdEurRate: 0.9337,
+    gasPriceGwei: 0.02,
+    ethPriceUsd: 1608,
+    morphoUsdgLiquidity: 64_000_000,
+  });
+  assert.equal(invertedReport.status, 'NO_GO');
+  assert.equal(invertedReport.opportunities.length, 0);
+  assert.equal(invertedReport.bestNetEur, 0);
 
   // Deep pools ($60M+ LP) with genuine 0.9% price gap: optimizer scales into multi-million Morpho flash loan -> GO >= €10
   const deepReport = evaluateCrossDexFlashArb({
@@ -614,19 +652,34 @@ test('server auto-signer parses ephemeral bot keys safely, signs Solana Versione
   });
   assert.equal(cooldownGate.allowed, false);
 
-  // Allows when all checks pass
+  // Allows when all checks pass (including small €1-€3 ETH gas balance ~0.001 ETH)
   const okGate = shouldAutoExecuteFlashLoan({
     autoSignEnabled: true,
     emergencyStop: false,
     evmSignerAddress: evmAcc.address,
     contractAddress: '0x1111111111111111111111111111111111111111',
     contractOwnerOnChain: evmAcc.address,
-    ethBalance: 0.003,
+    ethBalance: 0.001,
     opportunity: goOpp,
     minProfitEur: 10,
     lastFlashTxAt: nowTs - 60_000,
     now: nowTs,
   });
   assert.equal(okGate.allowed, true);
+
+  // Must refuse when gas is genuinely empty (< 0.00005 ETH)
+  const emptyGasGate = shouldAutoExecuteFlashLoan({
+    autoSignEnabled: true,
+    emergencyStop: false,
+    evmSignerAddress: evmAcc.address,
+    contractAddress: '0x1111111111111111111111111111111111111111',
+    contractOwnerOnChain: evmAcc.address,
+    ethBalance: 0.00001,
+    opportunity: goOpp,
+    minProfitEur: 10,
+    lastFlashTxAt: nowTs - 60_000,
+    now: nowTs,
+  });
+  assert.equal(emptyGasGate.allowed, false);
 });
 

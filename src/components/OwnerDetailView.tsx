@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { AutoSignerStatus, PersistedSystemState } from '../engine/types';
 import { DEFAULT_OWNER_EVM_CONFIG } from '../engine/flashArb';
-import { fmtAddr, fmtAgo, fmtEur, fmtUsdCompact } from '../utils/format';
+import { fmtAddr, fmtAgo, fmtDateTime, fmtEur, fmtUsdCompact } from '../utils/format';
 
 interface OwnerDetailViewProps {
   state: PersistedSystemState;
@@ -56,8 +56,16 @@ export function OwnerDetailView({
   const effectiveOwner = ownerInput.trim() || cfg.ownerAddress || '';
   const effectiveContract = contractInput.trim() || cfg.contractAddress || '';
   const solBalance = state.operationalWallet.solBalance;
+  const solEurValue = state.operationalWallet.solEurValue ?? 0;
   const hasSolWallet = Boolean(state.operationalWallet.connectedAddress && solBalance != null);
-  const hasEthGas = cfg.ethBalance != null && cfg.ethBalance >= 0.0003;
+  const ethPriceUsd = scan?.ethPriceUsd ?? 1600;
+  const ethBalanceEur =
+    cfg.ethBalance != null ? cfg.ethBalance * ethPriceUsd * state.riskConfig.usdEurRate : null;
+  const hasEthGas = cfg.ethBalance != null && cfg.ethBalance >= 0.00005;
+  const flashHistory = state.flashLoanHistory ?? [];
+  const confirmedLoans = flashHistory.filter((l) => l.status === 'CONFIRMED');
+  const confirmedVolumeUsdg = confirmedLoans.reduce((sum, l) => sum + l.amountUsdg, 0);
+  const confirmedProfitEur = confirmedLoans.reduce((sum, l) => sum + l.netProfitEur, 0);
   const isGo = Boolean(scan && scan.status === 'GO');
   const topOpp = scan?.opportunities?.[0] ?? null;
 
@@ -374,39 +382,154 @@ export function OwnerDetailView({
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-semibold text-[#F2F4F7] inline-flex items-center gap-1.5">
               <Fuel className="w-4 h-4 text-[#E8CA64]" />
-              3. Gas Phantom (ETH vs SOL)
+              3. Saldi reali e gas firma
             </h3>
             <span className={`font-mono text-[11px] font-semibold ${hasEthGas ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>
-              {hasEthGas ? 'ETH OK' : 'ETH MANCANTE'}
+              {hasEthGas ? 'GAS €1–€3 OK' : 'ETH MANCANTE'}
             </span>
           </div>
 
           <div className="space-y-2 text-xs">
             <div className="rounded-lg bg-[#0A0D12] border border-white/[0.07] p-3">
-              <p className="text-[11px] text-[#9BA3B0]">Gas ETH su Robinhood Chain (4663)</p>
-              <p className="font-mono text-base font-semibold text-[#F2F4F7] mt-0.5">
-                {cfg.ethBalance != null ? `${cfg.ethBalance.toFixed(6)} ETH` : 'Non ancora verificato'}
+              <p className="text-[11px] text-[#9BA3B0]">ETH su Robinhood Chain (4663) per prestiti Morpho</p>
+              <p className="font-mono text-base font-semibold text-[#F2F4F7] mt-0.5 tabular-nums">
+                {cfg.ethBalance != null
+                  ? `${fmtEur(ethBalanceEur ?? 0)} (${cfg.ethBalance.toFixed(6)} ETH)`
+                  : 'Collega 0x per leggere'}
               </p>
               <p className="text-[11px] text-[#7B8494] mt-0.5">
                 {scan?.estimatedTxGasEur != null
-                  ? `Costo medio tx: ~€${scan.estimatedTxGasEur.toFixed(2)} (${scan.gasPriceGwei?.toFixed(3) ?? '0.020'} gwei) — ~0,003 ETH basta.`
-                  : 'Su Robinhood Chain 0,003 ETH copre oltre 200 esecuzioni.'}
+                  ? `Costo medio tx: ~€${scan.estimatedTxGasEur.toFixed(2)} (${scan.gasPriceGwei?.toFixed(3) ?? '0.020'} gwei). Anche solo €1, €2 o €3 di ETH bastano per firmare molti prestiti.`
+                  : 'Anche solo €1, €2 o €3 di ETH bastano per decine di esecuzioni Morpho 0-fee.'}
               </p>
             </div>
 
             <div className="rounded-lg bg-[#0A0D12] border border-white/[0.07] p-3">
-              <p className="text-[11px] text-[#9BA3B0]">Tuo wallet Solana (SOL)</p>
-              <p className="font-mono text-sm font-semibold text-[#E8CA64] mt-0.5">
-                {hasSolWallet ? `${solBalance!.toFixed(4)} SOL collegati` : 'Wallet SOL non collegato'}
+              <p className="text-[11px] text-[#9BA3B0]">SOL su Solana (bot memecoin)</p>
+              <p className="font-mono text-sm font-semibold text-[#E8CA64] mt-0.5 tabular-nums">
+                {hasSolWallet
+                  ? `${fmtEur(solEurValue)} (${solBalance!.toFixed(4)} SOL)`
+                  : 'Wallet SOL non collegato'}
               </p>
               <p className="text-[11px] text-[#9BA3B0] mt-1 leading-snug">
                 {!hasEthGas
-                  ? 'Nota importante: tu hai SOL su Solana (usato dal bot Solana con 20 posizioni). Per il contratto Morpho/Uniswap su Robinhood Chain servono almeno ~0,003 ETH su indirizzo Phantom 0x.'
-                  : 'Gas ETH pronto su Robinhood Chain: puoi deployare o firmare subito appena esce un GO.'}
+                  ? 'I tuoi SOL sono sulla rete Solana (per il bot Solana 20 posizioni). Per i prestiti Morpho su Robinhood Chain bastano anche €1–€3 di ETH sul tuo indirizzo Phantom 0x.'
+                  : 'Saldo gas ETH pronto! Appena esce un GO ≥ €' + cfg.minProfitEur + ' il sistema può prendere il prestito Morpho 0-fee e inviarti il guadagno.'}
               </p>
             </div>
           </div>
         </article>
+      </section>
+
+      {/* Real Flash Loan History Ledger (Loans Taken & Real Profit Earned) */}
+      <section className="panel-surface gold-hairline rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-semibold text-[#F2F4F7]">
+              Registro Prestiti Morpho (presi e guadagnato reali)
+            </h3>
+            <p className="text-xs text-[#9BA3B0]">
+              Qui vengono salvati solo prestiti realmente inviati o confermati on-chain su Robinhood Chain (nessuna simulazione finta).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
+            <div>
+              <p className="text-[#7B8494]">Prestiti confermati</p>
+              <p className="font-mono text-base font-semibold text-[#F2F4F7]">{confirmedLoans.length}</p>
+            </div>
+            <div>
+              <p className="text-[#7B8494]">Volume prestato</p>
+              <p className="font-mono text-base font-semibold text-[#E8CA64]">
+                {confirmedVolumeUsdg > 0 ? `${confirmedVolumeUsdg.toLocaleString('it-IT')} USDG` : '0 USDG'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[#7B8494]">Guadagno reale</p>
+              <p className={`font-mono text-base font-semibold ${confirmedProfitEur > 0 ? 'text-[#10B981]' : 'text-[#F2F4F7]'}`}>
+                {fmtEur(confirmedProfitEur, confirmedProfitEur > 0)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {flashHistory.length === 0 ? (
+          <div className="rounded-lg bg-[#0A0D12] border border-white/[0.06] px-4 py-5 text-xs text-[#9BA3B0]">
+            0 prestiti eseguiti finora · €0,00 guadagnati e €0,00 persi. Il monitor H24 sta controllando le pool live in continuo: appena trova uno spread netto reale ≥ €{cfg.minProfitEur}, eseguirà o preparerà la firma in 1 click e lo scriverà qui.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[700px]">
+              <thead>
+                <tr className="border-b border-white/[0.08] text-[#7B8494]">
+                  <th className="py-2 pr-3">Data</th>
+                  <th className="py-2 px-3">Coppia / DEX</th>
+                  <th className="py-2 px-3 text-right">Prestito USDG</th>
+                  <th className="py-2 px-3 text-right">Guadagno Netto</th>
+                  <th className="py-2 px-3">Esito</th>
+                  <th className="py-2 pl-3 text-right">Tx</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {flashHistory.map((item) => (
+                  <tr key={item.id} className="hover:bg-white/[0.02]">
+                    <td className="py-2.5 pr-3 font-mono tabular-nums text-[#9BA3B0]">
+                      {fmtDateTime(item.timestamp)}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <p className="font-semibold text-[#F2F4F7]">{item.pairLabel}</p>
+                      <p className="text-[11px] text-[#7B8494]">{item.dexBuy} → {item.dexSell}</p>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#F2F4F7]">
+                      {item.amountUsdg.toLocaleString('it-IT')} USDG
+                    </td>
+                    <td
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
+                        item.netProfitEur > 0 ? 'text-[#10B981]' : 'text-[#9BA3B0]'
+                      }`}
+                    >
+                      {fmtEur(item.netProfitEur, item.netProfitEur > 0)}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`font-mono text-[11px] font-semibold ${
+                          item.status === 'CONFIRMED'
+                            ? 'text-[#10B981]'
+                            : item.status === 'SIMULATION_BLOCKED'
+                            ? 'text-[#E8CA64]'
+                            : 'text-[#F59E0B]'
+                        }`}
+                      >
+                        {item.status === 'CONFIRMED'
+                          ? 'CONFERMATO'
+                          : item.status === 'SIMULATION_BLOCKED'
+                          ? 'BLOCCATO PRE-SIM'
+                          : item.status === 'REVERTED_GUARD'
+                          ? 'REVERT GUARD'
+                          : 'FALLITO'}
+                      </span>
+                      <p className="text-[11px] text-[#7B8494] max-w-[220px] truncate">{item.note}</p>
+                    </td>
+                    <td className="py-2.5 pl-3 text-right">
+                      {item.txHash ? (
+                        <a
+                          href={`${cfg.explorerUrl}/tx/${item.txHash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-[11px] text-[#E8CA64] hover:underline"
+                        >
+                          {fmtAddr(item.txHash, 5, 4)}
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-[#7B8494]">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {showSource && contractSource && (
@@ -487,7 +610,7 @@ export function OwnerDetailView({
                   </p>
                 </div>
                 <div className="rounded-lg bg-[#0A0D12] border border-white/[0.07] p-3">
-                  <p className="text-[#7B8494]">Se forzassi 10.000.000 USDG</p>
+                  <p className="text-[#7B8494]">Simulazione ipotetica 10M (non eseguita)</p>
                   <p className="font-mono text-base font-semibold text-[#EF4444] mt-0.5">
                     {fmtEur(topOpp.forced10mNetEur, true)}
                   </p>

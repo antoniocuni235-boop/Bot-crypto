@@ -26,7 +26,7 @@ export function AiCouncilSection({
             Team Multi-IA di Ricerca & Profitto
           </h2>
           <p className="text-xs text-[#9BA3B0]">
-            6 agenti IA specializzati + 100 analizzatori quantitativi in avvio sul mercato Solana live.
+            12 agenti IA specializzati + 100 analizzatori quantitativi in avvio sul mercato Solana e Robinhood Chain live.
           </p>
         </div>
         <button
@@ -152,7 +152,7 @@ export function AiCouncilSection({
       </div>
 
       {/* Individual Specialized AI Agents Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
         {council.agents.map((ag) => (
           <article
             key={ag.id}

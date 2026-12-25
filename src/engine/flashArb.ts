@@ -255,11 +255,11 @@ export function evaluateCrossDexFlashArb(params: {
   const txGasEth = (360_000 * effectiveGwei) / 1e9;
   const estimatedTxGasEur = Math.max(0.01, round2(txGasEth * Math.max(ethPriceUsd, 100) * usdEurRate));
 
-  // Group pools by canonical pair key (sorted token addresses)
+  // Group pools by EXACT directional pair key (baseToken:quoteToken) so USDG/WETH is NEVER compared to WETH/USDG
   const grouped = new Map<string, DexPoolQuote[]>();
   for (const p of pools) {
     if (!p.tokenAddress || !p.quoteAddress || p.priceUsd <= 0 || p.liquidityUsd < 1000) continue;
-    const key = [p.tokenAddress.toLowerCase(), p.quoteAddress.toLowerCase()].sort().join(':');
+    const key = `${p.tokenAddress.toLowerCase()}:${p.quoteAddress.toLowerCase()}`;
     const arr = grouped.get(key) ?? [];
     arr.push(p);
     grouped.set(key, arr);
@@ -281,8 +281,10 @@ export function evaluateCrossDexFlashArb(params: {
     if (buyPool.priceUsd <= 0 || sellPool.priceUsd <= buyPool.priceUsd) continue;
 
     const spreadPct = ((sellPool.priceUsd - buyPool.priceUsd) / buyPool.priceUsd) * 100;
-    // Ignore obviously broken/stale micro-pools (>25% fake spread on tiny dead pool)
-    if (spreadPct > 25 && Math.min(buyPool.liquidityUsd, sellPool.liquidityUsd) < 5000) continue;
+    const minPoolLiq = Math.min(buyPool.liquidityUsd, sellPool.liquidityUsd);
+    // Reject broken/stale/inverted price feeds (realistic cross-DEX arb spreads on liquid pools are < 15-25%)
+    if (spreadPct > 25 && minPoolLiq < 500_000) continue;
+    if (spreadPct > 80) continue;
 
     const sizeBreakdown = FLASH_LOAN_TEST_SIZES_USDG
       .filter((s) => s <= Math.max(10_000, maxMorpho))
@@ -339,13 +341,13 @@ export function evaluateCrossDexFlashArb(params: {
       goReady,
       reason: goReady
         ? `GO: taglia ottimale ${bestPoint.sizeUsdg.toLocaleString('it-IT')} USDG genera +€${bestPoint.expectedNetEur.toFixed(2)} netti (≥ €${minProfitEur}).`
-        : `NO-GO: spread ${spreadPct.toFixed(3)}% non copre slippage e fee DEX (migliore €${bestPoint.expectedNetEur.toFixed(2)} a ${bestPoint.sizeUsdg.toLocaleString('it-IT')} USDG; 10M farebbe €${point10m.expectedNetEur.toFixed(2)}).`,
+        : `NO-GO: spread reale ${spreadPct.toFixed(3)}% non copre ancora fee DEX e slippage (nessun prestito avviato, €0 spesi).`,
     });
   }
 
   opportunities.sort((a, b) => b.optimalNetEur - a.optimalNetEur);
   const top = opportunities[0] ?? null;
-  const bestNetEur = top ? top.optimalNetEur : round2(-estimatedTxGasEur);
+  const bestNetEur = top ? top.optimalNetEur : 0;
   const hasGo = Boolean(top && top.goReady);
 
   return {
@@ -359,8 +361,8 @@ export function evaluateCrossDexFlashArb(params: {
     bestNetEur,
     status: hasGo ? 'GO' : 'NO_GO',
     statusMessage: hasGo && top
-      ? `GO TROVATO (+€${top.optimalNetEur.toFixed(2)} ≥ €${minProfitEur}): puoi firmare 1 transazione su Phantom.`
-      : `Migliore attuale €${bestNetEur.toFixed(2)} (< +€${minProfitEur}): NON firmare niente, resterebbe sotto il guard profitto.`,
+      ? `GO TROVATO (+€${top.optimalNetEur.toFixed(2)} ≥ €${minProfitEur}): opportunità verificata su ${top.pairLabel}.`
+      : `In attesa di un'opportunità reale ≥ +€${minProfitEur}: nessun prestito preso e €0 persi. Le pool vengono controllate H24.`,
     opportunities: opportunities.slice(0, 8),
   };
 }
