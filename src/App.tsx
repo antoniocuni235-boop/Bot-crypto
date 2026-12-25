@@ -6,6 +6,7 @@ import {
   Crown,
   FileSearch,
   History,
+  Layers,
   LayoutDashboard,
   Menu,
   Play,
@@ -43,6 +44,7 @@ import { TradeHistoryView } from './components/TradeHistoryView';
 import { BlockchainAuditView } from './components/BlockchainAuditView';
 import { ServerMonitorView } from './components/ServerMonitorView';
 import { SettingsView } from './components/SettingsView';
+import { ProfitModulesV3View } from './components/ProfitModulesV3View';
 import {
   connectPhantomWallet,
   disconnectPhantomWallet,
@@ -63,6 +65,7 @@ type TabId =
   | 'strategists'
   | 'owner'
   | 'opportunities'
+  | 'modules100'
   | 'autonomous'
   | 'wallet'
   | 'pnl'
@@ -77,6 +80,7 @@ const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const NAV_ITEMS: Array<{ id: TabId; label: string; group: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Command Center', group: 'Operazioni', icon: LayoutDashboard },
   { id: 'opportunities', label: 'Profit Opportunities', group: 'Operazioni', icon: Zap },
+  { id: 'modules100', label: '100 Profit Modules', group: 'Operazioni', icon: Layers },
   { id: 'scanner', label: 'Solana Hunter', group: 'Operazioni', icon: Radar },
   { id: 'owner', label: 'Morpho Flash Engine', group: 'Operazioni', icon: Crown },
   { id: 'autonomous', label: 'Autonomous Execution', group: 'Operazioni', icon: Play },
@@ -1187,6 +1191,13 @@ export default function App() {
                 <UltimateOpportunitiesView
                   onOpenOwner={() => selectTab('owner')}
                   onOpenScanner={() => selectTab('scanner')}
+                />
+              )}
+
+              {activeTab === 'modules100' && (
+                <ProfitModulesV3View
+                  onOpenWallet={() => selectTab('wallet')}
+                  onOpenOwner={() => selectTab('owner')}
                 />
               )}
 

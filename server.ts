@@ -29,6 +29,8 @@ import {
   evaluateMorphoLiquidityTiers,
 } from './src/engine/profitEngine';
 import { probeAllIntegrations } from './src/server/integrationMonitor';
+import { getLiveExternalIntel } from './src/server/defiLlamaFeed';
+import { runAll100ProfitModules } from './src/engine/v3';
 import {
   DEFAULT_OWNER_EVM_CONFIG,
   ROBINHOOD_CHAIN_DEFAULTS,
@@ -2442,6 +2444,94 @@ app.post('/api/owner/confirm-flash-tx', async (req, res) => {
     res.json({ ok: true, confirmed, record, state, autoSigner: getAutoSignerStatus() });
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Errore verifica receipt Flash Loan' });
+  }
+});
+
+// ==================== V3.0 — 100 PROFESSIONAL PROFIT MODULES ====================
+
+async function computeV3Payload(forceExternal = false) {
+  const [integrations, externalIntel] = await Promise.all([
+    probeAllIntegrations({
+      geminiConfigured: Boolean(aiClient),
+      solanaRpcUrl: state.operationalWallet.rpcSource,
+      evmRpcUrl: state.ownerFlash?.config.rpcUrl,
+      force: forceExternal,
+    }),
+    getLiveExternalIntel(forceExternal),
+  ]);
+
+  return runAll100ProfitModules({
+    state,
+    evaluated: latestEvaluated,
+    integrations,
+    autoSigner: getAutoSignerStatus(),
+    externalIntel,
+    disabledIds: new Set(state.v3DisabledModuleIds ?? []),
+  });
+}
+
+app.get('/api/v3/modules', async (_req, res) => {
+  try {
+    const payload = await computeV3Payload(false);
+    res.json({ ok: true, ...payload });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore valutazione moduli V3.0' });
+  }
+});
+
+app.post('/api/v3/refresh', async (_req, res) => {
+  try {
+    const payload = await computeV3Payload(true);
+    res.json({ ok: true, ...payload });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore refresh moduli V3.0' });
+  }
+});
+
+app.post('/api/v3/modules/:id/toggle', async (req, res) => {
+  try {
+    const id = String(req.params.id ?? '').toUpperCase().trim();
+    if (!/^M(0[0-9]{2}|100)$/.test(id) || id === 'M000') {
+      res.status(400).json({ ok: false, error: 'ID modulo non valido (atteso M001–M100).' });
+      return;
+    }
+    if (id === 'M096' || id === 'M100') {
+      res.status(400).json({ ok: false, error: 'I moduli di sicurezza critici (M096, M100) non possono essere disattivati.' });
+      return;
+    }
+    const disabled = new Set(state.v3DisabledModuleIds ?? []);
+    const enable = typeof req.body?.enabled === 'boolean' ? req.body.enabled : disabled.has(id);
+    if (enable) {
+      disabled.delete(id);
+    } else {
+      disabled.add(id);
+    }
+    state.v3DisabledModuleIds = Array.from(disabled).sort();
+    appendAuditLog(
+      state,
+      'SECURITY',
+      'Modulo V3.0 Aggiornato',
+      `Modulo ${id} ${enable ? 'riattivato' : 'disattivato'} manualmente.`
+    );
+    saveState(state);
+    const payload = await computeV3Payload(false);
+    res.json({ ok: true, ...payload });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore toggle modulo V3.0' });
+  }
+});
+
+app.get('/api/v3/report', async (_req, res) => {
+  try {
+    const payload = await computeV3Payload(false);
+    res.json({
+      ok: true,
+      dailyReport: payload.dailyReport,
+      master: payload.master,
+      realCapital: payload.realCapital,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore generazione report V3.0' });
   }
 });
 

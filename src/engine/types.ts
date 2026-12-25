@@ -564,6 +564,7 @@ export interface PersistedSystemState {
   lastMasterStartAt?: number | null;
   systemUptime?: SystemUptimeState;
   flashLoanHistory?: FlashLoanRecord[];
+  v3DisabledModuleIds?: string[];
   riskConfig: RiskConfig;
   cashEur: number;
   dayStartDate: string; // YYYY-MM-DD

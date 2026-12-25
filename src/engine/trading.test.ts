@@ -18,6 +18,7 @@ import {
   buildUnifiedAuditLedger,
   evaluateMorphoLiquidityTiers,
 } from './profitEngine';
+import { runAll100ProfitModules } from './v3';
 import {
   ROBINHOOD_CHAIN_DEFAULTS,
   encodeExecuteFlashArbCalldata,
@@ -940,6 +941,88 @@ test('V2.0 Profit Opportunity Engine, 8-tier Morpho check, unified audit ledger,
   const emptyLearn = buildLearningAnalytics([]);
   assert.equal(emptyLearn.totalClosed, 0);
   assert.equal(emptyLearn.outOfSampleReady, false);
+});
+
+test('V3.0 100 Profit Modules: exact M001-M100 distinct modules, real balance basis, zero fake LIVE_APPROVED, and Master idle safety', () => {
+  const baseState = {
+    riskConfig: { ...DEFAULT_RISK_CONFIG, solEurRate: 60, solGasReserve: 0.05 },
+    cashEur: 50,
+    dayStartDate: '2026-12-25',
+    dayStartEquityEur: 50,
+    emergencyStop: false,
+    emergencyStopReason: null,
+    consecutiveApiErrors: 0,
+    positions: [],
+    closedTrades: [],
+    pendingLiveOrders: [],
+    equityHistory: [],
+    auditLogs: [],
+    operationalWallet: {
+      connectedAddress: 'FakeSolWalletForUnitTest111111111111111111111',
+      walletRole: 'operational' as const,
+      solBalance: 0.55,
+      solEurValue: 33,
+      tokenHoldings: [],
+      recentSignatures: [],
+      lastSyncedAt: Date.now(),
+      rpcSource: 'https://api.mainnet-beta.solana.com',
+      syncError: null,
+    },
+    ownerFlash: {
+      config: {
+        ...ROBINHOOD_CHAIN_DEFAULTS,
+        ownerAddress: '0x1111111111111111111111111111111111111111',
+        contractAddress: null,
+        contractOwnerOnChain: null,
+        contractVerified: false,
+        ethBalance: 0.002,
+        minProfitEur: 10,
+        autoMonitorEnabled: true,
+        autoSignEnabled: true,
+        lastCheckedAt: Date.now(),
+        checkError: null,
+      },
+      scan: null,
+    },
+    lastScanAt: Date.now(),
+    lastScanOrigin: 'live_dexscreener' as const,
+    lastScanError: null,
+    stats: { totalDiscovered: 0, totalAnalyzed: 0, totalRejected: 0, totalSelected: 0, scanCycles: 3 },
+    aiInsights: {},
+    learningReport: null,
+    verificationFlags: {
+      realPhantomConnected: true,
+      realBalanceRead: true,
+      realScannerVerified: true,
+      realTokenAnalyzed: true,
+      rugDetectionTested: true,
+      paperTradeSimulated: false,
+      liveTestSwapAuthorized: false,
+      onChainBuyConfirmed: false,
+      onChainSellConfirmed: false,
+      netProfitCalculated: false,
+      emergencyStopTested: false,
+    },
+  };
+
+  const payload = runAll100ProfitModules({
+    state: baseState,
+    evaluated: [],
+    disabledIds: new Set(['M004']),
+  });
+
+  assert.equal(payload.modules.length, 100);
+  assert.equal(new Set(payload.modules.map((m) => m.id)).size, 100);
+  assert.equal(payload.divisions.length, 10);
+  assert.equal(payload.phases.length, 5);
+  assert.equal(payload.openSource.length, 10);
+  assert.equal(payload.statusCounts.LIVE_APPROVED, 0);
+  assert.equal(payload.modules.find((m) => m.id === 'M004')?.status, 'DISABLED');
+  assert.equal(payload.realCapital.activeMode, 'REAL_CONNECTED');
+  assert.equal(payload.realCapital.solanaSpendableEur, 30);
+  assert.equal(payload.realCapital.evmGasSufficient, true);
+  assert.equal(payload.master.decision, 'IDLE_NO_EDGE');
+  assert.equal(payload.dailyReport.morphoConfirmedLoans, 0);
 });
 
 

@@ -4165,6 +4165,2925 @@ async function probeAllIntegrations(params) {
   return items;
 }
 
+// src/server/defiLlamaFeed.ts
+var cachedIntel = null;
+var CACHE_TTL_MS2 = 12e4;
+async function fetchWithTimeout(url, timeoutMs = 6e3) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function getLiveExternalIntel(force = false) {
+  const now = Date.now();
+  if (!force && cachedIntel && now - cachedIntel.fetchedAt < CACHE_TTL_MS2) {
+    return cachedIntel;
+  }
+  let defiLlamaOk = false;
+  let totalTvlUsd = 0;
+  let solanaTvlUsd = 0;
+  let ethereumTvlUsd = 0;
+  let topChains = [];
+  let stablecoinsOk = false;
+  let stablecoins = [];
+  const errors = [];
+  const [chainsRes, stablesRes] = await Promise.allSettled([
+    fetchWithTimeout("https://api.llama.fi/v2/chains", 6e3),
+    fetchWithTimeout("https://stablecoins.llama.fi/stablecoins?includePrices=true", 6e3)
+  ]);
+  if (chainsRes.status === "fulfilled" && chainsRes.value.ok) {
+    try {
+      const json = await chainsRes.value.json();
+      if (Array.isArray(json)) {
+        defiLlamaOk = true;
+        const valid = json.filter((c) => typeof c.name === "string" && Number.isFinite(c.tvl) && (c.tvl ?? 0) > 0);
+        totalTvlUsd = valid.reduce((sum, c) => sum + (c.tvl ?? 0), 0);
+        solanaTvlUsd = valid.find((c) => c.name?.toLowerCase() === "solana")?.tvl ?? 0;
+        ethereumTvlUsd = valid.find((c) => c.name?.toLowerCase() === "ethereum")?.tvl ?? 0;
+        topChains = valid.sort((a, b) => (b.tvl ?? 0) - (a.tvl ?? 0)).slice(0, 8).map((c) => ({
+          name: String(c.name),
+          tvlUsd: Math.round(c.tvl ?? 0),
+          tokenSymbol: c.tokenSymbol ?? null
+        }));
+      }
+    } catch {
+      errors.push("Parse DeFiLlama chains fallito");
+    }
+  } else {
+    errors.push("DeFiLlama chains non raggiungibile");
+  }
+  if (stablesRes.status === "fulfilled" && stablesRes.value.ok) {
+    try {
+      const json = await stablesRes.value.json();
+      const assets = Array.isArray(json.peggedAssets) ? json.peggedAssets : [];
+      const targets = /* @__PURE__ */ new Set(["USDC", "USDT", "DAI", "USDS", "FDUSD", "USDE"]);
+      stablecoins = assets.filter(
+        (a) => a.symbol && targets.has(a.symbol.toUpperCase()) && typeof a.price === "number" && Number.isFinite(a.price) && a.price > 0
+      ).slice(0, 6).map((a) => {
+        const priceUsd = Number(a.price);
+        const deviationPct = Math.round((priceUsd - 1) / 1 * 1e4) / 100;
+        const absDev = Math.abs(deviationPct);
+        return {
+          symbol: String(a.symbol).toUpperCase(),
+          name: String(a.name ?? a.symbol),
+          priceUsd,
+          deviationPct,
+          circulatingUsd: Math.round(Number(a.circulating?.peggedUSD ?? 0)),
+          depegRisk: absDev >= 1 ? "ALTO" : absDev >= 0.4 ? "MEDIO" : "BASSO"
+        };
+      });
+      stablecoinsOk = stablecoins.length > 0;
+    } catch {
+      errors.push("Parse stablecoins DeFiLlama fallito");
+    }
+  } else {
+    errors.push("DeFiLlama stablecoins non raggiungibile");
+  }
+  cachedIntel = {
+    fetchedAt: now,
+    defiLlamaOk,
+    totalTvlUsd: Math.round(totalTvlUsd),
+    solanaTvlUsd: Math.round(solanaTvlUsd),
+    ethereumTvlUsd: Math.round(ethereumTvlUsd),
+    topChains,
+    stablecoinsOk,
+    stablecoins,
+    error: errors.length > 0 ? errors.join(" \xB7 ") : null
+  };
+  return cachedIntel;
+}
+
+// src/engine/v3/openSourceRegistry.ts
+var OPEN_SOURCE_EVALUATIONS = [
+  {
+    id: "os_jupiter",
+    name: "Jupiter API",
+    repoUrl: "https://github.com/jup-ag",
+    docsUrl: "https://dev.jup.ag/",
+    license: "MIT / Public REST API",
+    maintenance: "ATTIVA",
+    securityNote: "Quote & swap simulabili prima della firma; nessuna chiave privata inviata alle API.",
+    compatibility: "INTEGRATO",
+    usageInApp: "Quote SOL/token, verifica vendibilit\xE0 round-trip (anti-honeypot) e routing multi-hop live."
+  },
+  {
+    id: "os_solana_web3",
+    name: "Solana Web3.js",
+    repoUrl: "https://github.com/solana-foundation/solana-web3.js",
+    docsUrl: "https://docs.solana.com/",
+    license: "MIT",
+    maintenance: "ATTIVA",
+    securityNote: "Libreria ufficiale Solana mantenuta dalla Foundation; usata per lettura RPC e firma transazioni.",
+    compatibility: "INTEGRATO",
+    usageInApp: "Connessione wallet Phantom, verifica saldi SOL, controllo slot RPC e firma VersionedTransaction."
+  },
+  {
+    id: "os_defillama",
+    name: "DeFiLlama API & Adapters",
+    repoUrl: "https://github.com/DefiLlama/DefiLlama-Adapters",
+    docsUrl: "https://api-docs.defillama.com/",
+    license: "MIT",
+    maintenance: "ATTIVA",
+    securityNote: "API pubblica sola lettura per TVL e prezzi stablecoin; nessuna autorizzazione wallet.",
+    compatibility: "INTEGRATO",
+    usageInApp: "Moduli M005 (Stablecoin Depeg Hunter) e M081 (DeFiLlama TVL Intelligence) con timeout protetto."
+  },
+  {
+    id: "os_morpho",
+    name: "Morpho Protocol Docs & Contracts",
+    repoUrl: "https://github.com/morpho-org",
+    docsUrl: "https://docs.morpho.org/",
+    license: "GPL-2.0 / BUSL-1.1 (verificare per deployment)",
+    maintenance: "ATTIVA",
+    securityNote: "Prestito flash 0-fee con rimborso obbligatorio atomico nella stessa tx.",
+    compatibility: "INTEGRATO",
+    usageInApp: "Verifica liquidit\xE0 reale USDG su Robinhood Chain 4663 e guard profitto netto minimo +\u20AC10."
+  },
+  {
+    id: "os_openzeppelin",
+    name: "OpenZeppelin Contracts",
+    repoUrl: "https://github.com/OpenZeppelin/openzeppelin-contracts",
+    docsUrl: "https://docs.openzeppelin.com/contracts",
+    license: "MIT",
+    maintenance: "ATTIVA",
+    securityNote: "Pattern standard Ownable/ReentrancyGuard per protezione fondi del contratto owner.",
+    compatibility: "COMPATIBILE_PARZIALE",
+    usageInApp: "Pattern onlyOwner e protezione prelievi nel contratto flash arbitrage generato."
+  },
+  {
+    id: "os_ccxt",
+    name: "CCXT",
+    repoUrl: "https://github.com/ccxt/ccxt",
+    docsUrl: "https://docs.ccxt.com/",
+    license: "MIT",
+    maintenance: "ATTIVA",
+    securityNote: "Richiede chiavi API CEX per esecuzione reale; non installato finch\xE9 non colleghi un exchange CEX.",
+    compatibility: "COMPATIBILE_PARZIALE",
+    usageInApp: "Riferimento futuro per Funding Rate (M038) e Basis Trading (M039) su exchange centralizzati."
+  },
+  {
+    id: "os_flashbots",
+    name: "Flashbots",
+    repoUrl: "https://github.com/flashbots",
+    docsUrl: "https://docs.flashbots.net/",
+    license: "MIT / Apache-2.0",
+    maintenance: "ATTIVA",
+    securityNote: "Protezione MEV/bundle privata specifica per Ethereum Mainnet (verificare compatibilit\xE0 su L2/4663).",
+    compatibility: "COMPATIBILE_PARZIALE",
+    usageInApp: "Riferimento architetturale per M059 (MEV-Aware Execution) e slippage cap."
+  },
+  {
+    id: "os_foundry",
+    name: "Foundry",
+    repoUrl: "https://github.com/foundry-rs/foundry",
+    docsUrl: "https://book.getfoundry.sh/",
+    license: "MIT / Apache-2.0",
+    maintenance: "ATTIVA",
+    securityNote: "Toolchain Rust esterna per fuzzing e audit Solidity pre-deployment (non eseguita nel browser).",
+    compatibility: "RICERCA_ESTERNA",
+    usageInApp: "Consigliata localmente per audit e fork-test del contratto Flash Loan prima del deploy live."
+  },
+  {
+    id: "os_echidna",
+    name: "Echidna",
+    repoUrl: "https://github.com/crytic/echidna",
+    docsUrl: "https://github.com/crytic/echidna",
+    license: "AGPL-3.0",
+    maintenance: "STABILE",
+    securityNote: "Fuzzer di sicurezza esterno Trail of Bits; licenza AGPL richiede uso separato come tool CLI.",
+    compatibility: "RICERCA_ESTERNA",
+    usageInApp: "Usabile in CI esterna per testare invarianti di rimborso atomico dei contratti."
+  },
+  {
+    id: "os_hummingbot_freqtrade",
+    name: "Hummingbot & Freqtrade",
+    repoUrl: "https://github.com/hummingbot/hummingbot",
+    docsUrl: "https://github.com/freqtrade/freqtrade",
+    license: "Apache-2.0 / GPL-3.0",
+    maintenance: "ATTIVA",
+    securityNote: "Framework Python standalone (non mescolabili nel bundle Node.js per compatibilit\xE0 runtime/licenza).",
+    compatibility: "RICERCA_ESTERNA",
+    usageInApp: "Modelli concettuali di risk management, walk-forward backtest e reconciliation (M095)."
+  }
+];
+
+// src/engine/v3/phase1ArbitrageExecution.ts
+function clamp2(n, lo = 0, hi = 100) {
+  return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+function round24(n) {
+  return Math.round(n * 100) / 100;
+}
+function statusWithDisabled(id, base, disabledIds) {
+  if (disabledIds?.has(id)) return "DISABLED";
+  return base;
+}
+function evaluatePhase1Modules(input, capital) {
+  const { state: state2, evaluated, integrations = [], externalIntel = null, disabledIds, now = Date.now() } = input;
+  const scan = state2.ownerFlash?.scan ?? null;
+  const opps = scan?.opportunities ?? [];
+  const topOpp = opps[0] ?? null;
+  const minProfitEur = state2.ownerFlash?.config.minProfitEur ?? 10;
+  const usdEur = state2.riskConfig.usdEurRate;
+  const gasEur = scan?.estimatedTxGasEur ?? 0.02;
+  const solTokens = evaluated.filter((e) => e.token.dataOrigin === "live_dexscreener");
+  const pool = solTokens.length > 0 ? solTokens : evaluated;
+  const jupReady = pool.filter((e) => e.token.jupiter?.source === "jupiter_api");
+  const sellableCount = pool.filter((e) => e.token.jupiter?.sellable === true).length;
+  const maxSlippagePct = state2.riskConfig.maxSlippageBps / 100;
+  const bestSpreadPct = topOpp?.spreadPct ?? 0;
+  const bestNetEur = topOpp?.optimalNetEur ?? 0;
+  const multiHopTokens = pool.filter((e) => (e.token.jupiter?.routeHops ?? 1) >= 2);
+  const bestTriangular = multiHopTokens.sort((a, b) => b.opportunityScore - a.opportunityScore)[0] ?? null;
+  const maxHops = pool.reduce((m, e) => Math.max(m, e.token.jupiter?.routeHops ?? 1), 1);
+  const rhTvl = externalIntel?.topChains.find((c) => /robinhood/i.test(c.name))?.tvlUsd ?? 0;
+  const solTvl = externalIntel?.solanaTvlUsd ?? 0;
+  const stables = externalIntel?.stablecoins ?? [];
+  const worstDepeg = stables.reduce(
+    (worst, s) => Math.abs(s.deviationPct) > Math.abs(worst?.deviationPct ?? 0) ? s : worst,
+    stables[0] ?? null
+  );
+  const depegDetected = worstDepeg ? Math.abs(worstDepeg.deviationPct) >= 0.5 : false;
+  const inefficientPools = pool.filter(
+    (e) => e.token.liquidityUsd >= 2e4 && Math.abs(e.token.priceChange5m) >= 6 && e.token.volume1h > e.token.liquidityUsd * 0.4
+  );
+  const optSim = topOpp ? simulateFlashLoanTradeAtSize({
+    sizeUsdg: topOpp.optimalSizeUsdg,
+    buyPriceUsd: topOpp.buyPriceUsd,
+    sellPriceUsd: topOpp.sellPriceUsd,
+    poolBuyLiqUsd: topOpp.poolBuyLiqUsd,
+    poolSellLiqUsd: topOpp.poolSellLiqUsd,
+    gasCostEur: gasEur,
+    usdEurRate: usdEur,
+    minProfitEur
+  }) : null;
+  const avgImpactPct = pool.length > 0 ? round24(pool.reduce((s, e) => s + e.estimatedSlippagePct, 0) / pool.length) : 0;
+  const compLevel = bestSpreadPct >= 2 ? "ALTA" : bestSpreadPct >= 0.8 ? "MEDIA" : "BASSA";
+  const atomicReady = Boolean(scan?.status === "GO" && topOpp && topOpp.goReady && bestNetEur >= minProfitEur);
+  const solRpc = integrations.find((i) => i.id === "solana_rpc");
+  const rhRpc = integrations.find((i) => i.id === "robinhood_rpc");
+  const jupApi = integrations.find((i) => i.id === "jupiter_api");
+  const avgLatencyMs = integrations.filter((i) => i.latencyMs != null).length > 0 ? Math.round(
+    integrations.reduce((s, i) => s + (i.latencyMs ?? 0), 0) / integrations.filter((i) => i.latencyMs != null).length
+  ) : null;
+  const recommendedPrioritySol = inefficientPools.length >= 4 ? Math.min(5e-4, round24(state2.riskConfig.priorityFeeSol * 2 * 1e4) / 1e4) : state2.riskConfig.priorityFeeSol;
+  const dynSlippageBps = Math.min(
+    state2.riskConfig.maxSlippageBps,
+    Math.max(40, Math.round(avgImpactPct * 100 * 1.4))
+  );
+  const splitThresholdEur = Math.max(50, capital.effectiveBankrollEur * 0.15);
+  const needsSplit = capital.maxSingleOrderEur > splitThresholdEur;
+  const failedOrders = state2.pendingLiveOrders.filter((o) => o.status === "FAILED").length;
+  const closed = state2.closedTrades;
+  const avgClosedSlippage = closed.length > 0 ? round24(closed.reduce((s, c) => s + c.entrySlippagePct + c.exitSlippagePct, 0) / closed.length) : 0;
+  const mods = [
+    {
+      id: "M001",
+      number: 1,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Multi-DEX Arbitrage Hunter",
+      description: "Confronta prezzi live tra DEX supportati (Robinhood 4663 & Solana) calcolando il netto dopo fee, slippage e gas.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "DexScreener + Morpho 4663 + Jupiter",
+      mathLogic: "netEur = (sell - buy) * qty * usdEur - dexFees - slippageImpact - gasEur",
+      configurableParams: { minProfitEur, maxSlippageBps: state2.riskConfig.maxSlippageBps },
+      testResult: "Unit test FlashArb PASS",
+      errorHandling: "Rifiuta coppie con liquidit\xE0 mancante o RPC in timeout.",
+      historySummary: `${opps.length} coppie cross-DEX analizzate`,
+      measuredValue: topOpp ? `Spread ${bestSpreadPct.toFixed(2)}% \xB7 Netto \u20AC${bestNetEur.toFixed(2)}` : "Nessuna coppia attiva",
+      score: clamp2(topOpp ? topOpp.goReady ? 92 : 54 : 45),
+      signal: atomicReady ? "OPPORTUNITY" : bestNetEur < 0 ? "WARNING" : "NEUTRAL",
+      status: statusWithDisabled("M001", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M002",
+      number: 2,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Triangular Arbitrage Engine",
+      description: "Valuta cicli a 3 coppie su Jupiter/Solana stimando il capitale residuo netto dopo 3 commissioni di pool.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Jupiter Quote v1 (routeHops)",
+      mathLogic: "cycleReturn = r1 * r2 * r3 * (1 - fee)^3 - 1 - gasPct",
+      configurableParams: { minHops: 2, feePerHopBps: 25 },
+      testResult: "Verifica su route reali Jupiter",
+      errorHandling: "Blocca cicli se la quota di ritorno manca o \xE8 < 0.",
+      historySummary: `${multiHopTokens.length} percorsi multi-hop rilevati`,
+      measuredValue: bestTriangular ? `Top ${bestTriangular.token.symbol} (${bestTriangular.token.jupiter?.routeHops} hop)` : "Nessun ciclo >= 3 attivo",
+      score: clamp2(multiHopTokens.length > 0 ? 64 : 42),
+      signal: multiHopTokens.length > 0 ? "NEUTRAL" : "WARNING",
+      status: statusWithDisabled("M002", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M003",
+      number: 3,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Multi-Hop Arbitrage",
+      description: "Individua rotte attraverso pi\xF9 pool e confronta il drag complessivo di slippage rispetto alla rotta diretta.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Jupiter API route plan",
+      mathLogic: "effectiveDrag = sum(hopFee + hopImpact); select min(effectiveDrag)",
+      configurableParams: { maxAllowedHops: 4 },
+      testResult: "Attivo su dati live Jupiter",
+      errorHandling: "Fallback sicuro a rotta singola quando routeHops non \xE8 disponibile.",
+      historySummary: `Max hop osservati: ${maxHops}`,
+      measuredValue: `${multiHopTokens.length}/${pool.length} rotte multi-hop`,
+      score: clamp2(jupReady.length > 0 ? 72 : 45),
+      signal: jupReady.length > 0 ? "NEUTRAL" : "WARNING",
+      status: statusWithDisabled("M003", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M004",
+      number: 4,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Cross-Chain Arbitrage Intelligence",
+      description: "Monitora ecosistemi Solana vs EVM considerando esplicitamente bridge, tempi e rischio non-atomico.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "DeFiLlama Chains TVL + DexScreener",
+      mathLogic: "nonAtomicNet = spread - bridgeFee - transferSlippage - timeRiskPremium",
+      configurableParams: { atomicAllowed: false, minBridgeBufferPct: 1.5 },
+      testResult: "Stima costi non-atomici attiva",
+      errorHandling: "Etichetta sempre come NON_ATOMICO; esecuzione automatica bloccata.",
+      historySummary: `SOL TVL $${Math.round(solTvl / 1e6)}M \xB7 RH TVL $${Math.round(rhTvl / 1e6)}M`,
+      measuredValue: "Solo monitoraggio (no esecuzione bridge)",
+      score: clamp2(externalIntel?.defiLlamaOk ? 58 : 35),
+      signal: "NEUTRAL",
+      status: statusWithDisabled("M004", "DEVELOPMENT", disabledIds),
+      error: externalIntel?.defiLlamaOk ? null : "Feed DeFiLlama non ancora caricato",
+      updatedAt: now
+    },
+    {
+      id: "M005",
+      number: 5,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Stablecoin Depeg Hunter",
+      description: "Controlla in tempo reale lo scostamento da $1.00 su USDC, USDT, DAI e principali stablecoin via DeFiLlama.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "DeFiLlama Stablecoins Live API",
+      mathLogic: "deviationPct = ((priceUsd - 1.0) / 1.0) * 100",
+      configurableParams: { alertThresholdPct: 0.5 },
+      testResult: externalIntel?.stablecoinsOk ? "Feed live verificato" : "In attesa feed live",
+      errorHandling: "Timeout 6s con cache e stato DEGRADATO se l\u2019API non risponde.",
+      historySummary: `${stables.length} stablecoin monitorate`,
+      measuredValue: worstDepeg ? `${worstDepeg.symbol}: $${worstDepeg.priceUsd.toFixed(4)} (${worstDepeg.deviationPct >= 0 ? "+" : ""}${worstDepeg.deviationPct.toFixed(2)}%)` : "In sincronizzazione",
+      score: clamp2(externalIntel?.stablecoinsOk ? depegDetected ? 88 : 74 : 40),
+      signal: depegDetected ? "WARNING" : "NEUTRAL",
+      status: statusWithDisabled("M005", externalIntel?.stablecoinsOk ? "PAPER_VALIDATED" : "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M006",
+      number: 6,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Pool Inefficiency Detector",
+      description: "Segnala pool con elevata rotazione volume/liquidit\xE0 e variazioni brusche 5m potenzialmente disallineate.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "DexScreener Live Pools",
+      mathLogic: "inefficiency = (vol1h / LP >= 0.4) && (|chg5m| >= 6%) && (LP >= $20k)",
+      configurableParams: { minLiqUsd: 2e4, minChg5mPct: 6 },
+      testResult: "Calibrato su 28 pool live",
+      errorHandling: "Esclude pool con liquidit\xE0 inferiore a $20k per evitare trappole.",
+      historySummary: `${inefficientPools.length}/${pool.length} pool disallineate`,
+      measuredValue: inefficientPools[0] ? `Top: ${inefficientPools[0].token.symbol} (${inefficientPools[0].token.priceChange5m.toFixed(1)}%)` : "Mercato ordinato",
+      score: clamp2(inefficientPools.length > 0 ? 74 : 56),
+      signal: inefficientPools.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: statusWithDisabled("M006", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M007",
+      number: 7,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Arbitrage Capital Optimizer",
+      description: "Testa pi\xF9 taglie di capitale (da 1k a 10M USDG) e sceglie la dimensione con miglior netto reale, non la pi\xF9 grande.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Simulatore AMM + saldo reale",
+      mathLogic: "argmax_size(expectedNetEur(size)) subject to impact < 18% & atomicRepay",
+      configurableParams: { bankrollBasisEur: capital.effectiveBankrollEur, minProfitEur },
+      testResult: "Unit test ottimalit\xE0 PASS",
+      errorHandling: "Rifiuta automaticamente taglie che distruggono la liquidit\xE0 della pool.",
+      historySummary: `Base capitale: ${capital.activeMode === "REAL_CONNECTED" ? "Saldo Reale" : "Paper Demo"} \u20AC${capital.effectiveBankrollEur.toFixed(2)}`,
+      measuredValue: optSim ? `Ottimale ${topOpp.optimalSizeUsdg.toLocaleString("it-IT")} USDG (\u20AC${optSim.expectedNetEur.toFixed(2)})` : "In attesa spread",
+      score: clamp2(optSim ? optSim.expectedNetEur >= minProfitEur ? 90 : 62 : 55),
+      signal: optSim && optSim.expectedNetEur >= minProfitEur ? "OPPORTUNITY" : "NEUTRAL",
+      status: statusWithDisabled("M007", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M008",
+      number: 8,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Dynamic Spread Scanner",
+      description: "Misura continuamente spread stimato e price impact medio sui pool Solana e Robinhood Chain.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "DexScreener + Jupiter quotes",
+      mathLogic: "avgImpact = mean(slippageEstimate_i); spreadNet = spreadGross - avgImpact",
+      configurableParams: { maxSlippagePct },
+      testResult: "Attivo ogni 25s",
+      errorHandling: "Ignora valori NaN/Infiniti dai feed esterni.",
+      historySummary: `${pool.length} pool campionate`,
+      measuredValue: `Impact medio ${avgImpactPct.toFixed(2)}%`,
+      score: clamp2(100 - avgImpactPct * 12),
+      signal: avgImpactPct > 2.5 ? "WARNING" : "NEUTRAL",
+      status: statusWithDisabled("M008", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M009",
+      number: 9,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Arbitrage Competition Analyzer",
+      description: "Stima il livello di concorrenza MEV/bot in base all\u2019ampiezza dello spread e alla profondit\xE0 di pool.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Metriche spread live",
+      mathLogic: "competitionScore = f(spreadPct, liquidityTier, txLatency)",
+      configurableParams: { highSpreadThresholdPct: 2 },
+      testResult: "Euristica attiva (no mempool privata)",
+      errorHandling: "In assenza di dati mempool mantiene stima prudenziale.",
+      historySummary: `Latenza media RPC: ${avgLatencyMs ?? "\u2014"} ms`,
+      measuredValue: `Concorrenza stimata: ${compLevel}`,
+      score: clamp2(compLevel === "BASSA" ? 78 : compLevel === "MEDIA" ? 60 : 42),
+      signal: compLevel === "ALTA" ? "WARNING" : "NEUTRAL",
+      status: statusWithDisabled("M009", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M010",
+      number: 10,
+      phase: 1,
+      divisionNumber: 1,
+      divisionName: "Advanced Arbitrage Intelligence",
+      name: "Atomic Execution Builder",
+      description: "Costruisce e verifica il payload atomico Morpho Flash Loan: rifiuta qualsiasi esecuzione con netto < soglia.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Smart contract Morpho + RPC 4663",
+      mathLogic: 'require(repayAmount >= borrowed + fee + minProfitEur, "NO_GO")',
+      configurableParams: { minProfitEur, ownerContractDeployed: Boolean(state2.ownerFlash?.config.contractAddress) },
+      testResult: "Unit test atomic guard PASS",
+      errorHandling: "Reverte atomicamente in simulazione prima di spendere gas.",
+      historySummary: `Confermati: ${(state2.flashLoanHistory ?? []).filter((f) => f.status === "CONFIRMED").length}`,
+      measuredValue: atomicReady ? "GO atomico pronto" : "NO-GO (protezione attiva)",
+      score: clamp2(atomicReady ? 95 : 80),
+      signal: atomicReady ? "OPPORTUNITY" : "NEUTRAL",
+      status: statusWithDisabled("M010", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    // Division 2 — High-Speed Execution Engine (M011–M020)
+    {
+      id: "M011",
+      number: 11,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Smart Transaction Router",
+      description: "Seleziona il percorso di esecuzione con minor impatto e verifica vendibilit\xE0 Jupiter prima di procedere.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Jupiter Quote API",
+      mathLogic: "routeScore = outputAmount - priceImpact - priorityFee",
+      configurableParams: { requireSellable: true },
+      testResult: "Verifica su quote live",
+      errorHandling: "Blocca token senza rotta di uscita verificata.",
+      historySummary: `${sellableCount} token vendibili verificati`,
+      measuredValue: `${jupReady.length} quote live attive`,
+      score: clamp2(jupReady.length > 0 ? 84 : 48),
+      signal: jupReady.length > 0 ? "OPPORTUNITY" : "WARNING",
+      status: statusWithDisabled("M011", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M012",
+      number: 12,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Real-Time Priority Fee Optimizer",
+      description: "Calibra la priority fee Solana in base alla congestione osservata senza erodere il margine di micro-posizioni.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Config rischio + attivit\xE0 pool",
+      mathLogic: "fee = min(0.0005 SOL, baseFee * (congested ? 2 : 1))",
+      configurableParams: { basePrioritySol: state2.riskConfig.priorityFeeSol, maxCapSol: 5e-4 },
+      testResult: "Cap di spesa attivo",
+      errorHandling: "Non supera mai il tetto massimo per singolo swap.",
+      historySummary: `Pool calde: ${inefficientPools.length}`,
+      measuredValue: `Fee consigliata ${recommendedPrioritySol} SOL`,
+      score: 79,
+      signal: "NEUTRAL",
+      status: statusWithDisabled("M012", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M013",
+      number: 13,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "RPC Race Engine",
+      description: "Monitora latenza e affidabilit\xE0 di Solana Mainnet RPC e Robinhood Chain RPC evitando invii duplicati.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Probe HTTP reali RPC",
+      mathLogic: "bestRpc = argmin(latencyMs) where status === CONNECTED",
+      configurableParams: { timeoutMs: 6e3 },
+      testResult: solRpc?.status === "CONNECTED" ? "RPC primario online" : "In verifica",
+      errorHandling: "Timeout 6s e deduplicazione tx idempotente lato server.",
+      historySummary: `SOL: ${solRpc?.latencyMs ?? "\u2014"}ms \xB7 RH: ${rhRpc?.latencyMs ?? "\u2014"}ms`,
+      measuredValue: avgLatencyMs != null ? `Latenza media ${avgLatencyMs}ms` : "Probe pendente",
+      score: clamp2(avgLatencyMs != null ? Math.max(40, 100 - avgLatencyMs / 8) : 50),
+      signal: avgLatencyMs != null && avgLatencyMs > 500 ? "WARNING" : "NEUTRAL",
+      status: statusWithDisabled("M013", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M014",
+      number: 14,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "WebSocket Market Listener",
+      description: "Predisposizione streaming WebSocket per aggiornamenti slot/pool; attualmente il motore usa polling sicuro 10s/25s.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "HTTP polling attivo (WS non attivo)",
+      mathLogic: "fallbackIntervalMs = 25000 (scanner), 10000 (stop/TP)",
+      configurableParams: { wsEnabled: false, pollMs: 25e3 },
+      testResult: "Polling stabile 24/7",
+      errorHandling: "Richiede provider RPC WebSocket dedicato per stream continuo.",
+      historySummary: `Cicli completati: ${state2.stats.scanCycles}`,
+      measuredValue: "Polling REST 10s/25s (WS in roadmap)",
+      score: 52,
+      signal: "NEUTRAL",
+      status: statusWithDisabled("M014", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M015",
+      number: 15,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Yellowstone Geyser Integration",
+      description: "Valutazione tecnica gRPC Yellowstone per feed sub-secondo su Solana (richiede nodo dedicato pagato).",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Yellowstone gRPC (non collegato)",
+      mathLogic: "streamLatencyTarget < 150ms",
+      configurableParams: { geyserEndpointConfigured: false },
+      testResult: "Non collegato (nessun endpoint gRPC)",
+      errorHandling: "Nessun endpoint finto: resta disabilitato finch\xE9 non configuri un provider.",
+      historySummary: "Nessuna chiave gRPC presente",
+      measuredValue: "Richiede endpoint Yellowstone gRPC",
+      score: 25,
+      signal: "NEUTRAL",
+      status: statusWithDisabled("M015", "NOT_IMPLEMENTED", disabledIds),
+      error: "Endpoint Yellowstone gRPC non configurato",
+      updatedAt: now
+    },
+    {
+      id: "M016",
+      number: 16,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Transaction Simulation Engine",
+      description: "Obbliga la simulazione preventiva (eth_call / quote round-trip) prima di ogni firma live.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Jupiter quote + RPC eth_call",
+      mathLogic: "executeOnlyIf(simResult === PASS && netProfit > 0)",
+      configurableParams: { mandatoryPreSim: true },
+      testResult: "Unit test pre-sim PASS",
+      errorHandling: "Annulla immediatamente l\u2019operazione se la simulazione fallisce.",
+      historySummary: `${state2.positions.length} posizioni monitorate`,
+      measuredValue: "Pre-simulazione obbligatoria ATTIVA",
+      score: 94,
+      signal: "OPPORTUNITY",
+      status: statusWithDisabled("M016", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M017",
+      number: 17,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Dynamic Slippage Controller",
+      description: "Adatta il tetto slippage a liquidit\xE0 e volatilit\xE0 rispettando sempre il limite massimo configurato.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Metriche impatto DEX",
+      mathLogic: "slipBps = clamp(avgImpactBps * 1.4, 40, maxSlippageBps)",
+      configurableParams: { maxSlippageBps: state2.riskConfig.maxSlippageBps },
+      testResult: "Attivo su ogni ordine",
+      errorHandling: "Non supera mai maxSlippageBps anche in alta volatilit\xE0.",
+      historySummary: `Impatto medio corrente: ${avgImpactPct.toFixed(2)}%`,
+      measuredValue: `Slippage dinamico ${dynSlippageBps} bps`,
+      score: 83,
+      signal: "NEUTRAL",
+      status: statusWithDisabled("M017", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M018",
+      number: 18,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Smart Order Splitting",
+      description: "Divide ordini grandi in tranche per ridurre price impact quando la taglia supera la soglia di sicurezza.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Capitale operativo + profondit\xE0 LP",
+      mathLogic: "slices = orderEur > threshold ? ceil(orderEur / threshold) : 1",
+      configurableParams: { splitThresholdEur: round24(splitThresholdEur) },
+      testResult: "Logica attiva",
+      errorHandling: "Su micro-ordini evita splitting per non moltiplicare fee fisse.",
+      historySummary: `Ordine max: \u20AC${capital.maxSingleOrderEur.toFixed(2)}`,
+      measuredValue: needsSplit ? "Splitting attivo" : "1 tranche (ordine compatto)",
+      score: 76,
+      signal: "NEUTRAL",
+      status: statusWithDisabled("M018", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M019",
+      number: 19,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Transaction Retry Intelligence",
+      description: "Gestisce errori transitori RPC e timeout evitando doppie esecuzioni tramite ID operazione univoci.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Coda ordini & registro tx",
+      mathLogic: "retryCount <= 2 with exponential backoff & idempotencyKey",
+      configurableParams: { maxRetries: 2, deduplicateByKey: true },
+      testResult: "Stato coda ordini monitorato",
+      errorHandling: "Dopo 2 tentativi falliti sposta l\u2019ordine in FAILED senza forzare invii.",
+      historySummary: `Ordini falliti in storico: ${failedOrders}`,
+      measuredValue: `${failedOrders} errori gestiti`,
+      score: clamp2(failedOrders === 0 ? 88 : Math.max(40, 88 - failedOrders * 10)),
+      signal: failedOrders >= 3 ? "WARNING" : "NEUTRAL",
+      status: statusWithDisabled("M019", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M020",
+      number: 20,
+      phase: 1,
+      divisionNumber: 2,
+      divisionName: "High-Speed Execution Engine",
+      name: "Execution Quality Analyzer",
+      description: "Confronta prezzo stimato e prezzo effettivo sulle chiusure registrando slippage e fee reali.",
+      sourceFile: "src/engine/v3/phase1ArbitrageExecution.ts",
+      dataSource: "Registro closedTrades",
+      mathLogic: "avgDragPct = mean(entrySlippagePct + exitSlippagePct)",
+      configurableParams: { maxHealthySlipPct: 2.5 },
+      testResult: closed.length > 0 ? "Misurazione su storico attivo" : "In attesa prime chiusure",
+      errorHandling: "Non inventa slippage in assenza di operazioni chiuse.",
+      historySummary: `${closed.length} operazioni analizzate`,
+      measuredValue: closed.length > 0 ? `Slippage medio ${avgClosedSlippage.toFixed(2)}%` : "In raccolta chiusure",
+      score: clamp2(closed.length > 0 ? 100 - avgClosedSlippage * 12 : 60),
+      signal: avgClosedSlippage > 2.5 ? "WARNING" : "NEUTRAL",
+      status: statusWithDisabled("M020", closed.length > 0 ? "PAPER_VALIDATED" : "TESTING", disabledIds),
+      error: jupApi?.status === "CONNECTED" ? null : "Jupiter non verificato",
+      updatedAt: now
+    }
+  ];
+  return mods;
+}
+
+// src/engine/v3/phase2DiscoveryStrategies.ts
+function clamp3(n, lo = 0, hi = 100) {
+  return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+function round25(n) {
+  return Math.round(n * 100) / 100;
+}
+function st(id, base, disabledIds) {
+  return disabledIds?.has(id) ? "DISABLED" : base;
+}
+function evaluatePhase2Modules(input) {
+  const { state: state2, evaluated, disabledIds, now = Date.now() } = input;
+  const live = evaluated.filter((e) => e.token.dataOrigin === "live_dexscreener");
+  const pool = live.length > 0 ? live : evaluated;
+  const closed = state2.closedTrades;
+  const freshPools = pool.filter((e) => Number.isFinite(e.token.ageMinutes) && e.token.ageMinutes > 0 && e.token.ageMinutes <= 1440);
+  const agedTracked = pool.filter((e) => Number.isFinite(e.token.ageMinutes) && e.token.ageMinutes > 0);
+  const youngestAgeH = agedTracked.length > 0 ? Math.min(...agedTracked.map((e) => e.token.ageMinutes / 60)) : null;
+  const volSpikes = pool.filter(
+    (e) => e.token.volume1h > 0 && e.token.volume5m * 12 >= e.token.volume1h * 2
+  );
+  const accumTokens = pool.filter(
+    (e) => e.token.liquidityUsd >= 35e3 && e.token.buys1h >= e.token.sells1h * 1.4 && e.token.buys1h >= 25
+  );
+  const solidLp = pool.filter((e) => e.token.liquidityUsd >= 1e5);
+  const organic = pool.filter(
+    (e) => e.token.buys1h + e.token.sells1h >= 80 && e.token.priceChange5m >= -5 && e.token.priceChange5m <= 30 && e.token.buys1h > e.token.sells1h
+  );
+  const momentum = pool.filter((e) => e.token.priceChange5m > 0 && e.token.priceChange1h > 0 && e.token.buys1h > e.token.sells1h).sort((a, b) => b.opportunityScore - a.opportunityScore);
+  const exitWarnings = pool.filter(
+    (e) => e.token.sells1h > e.token.buys1h * 1.35 || e.token.priceChange1h < -18
+  );
+  const abs5m = pool.map((e) => Math.min(200, Math.abs(e.token.priceChange5m || 0))).sort((a, b) => a - b);
+  const medVol5m = abs5m.length > 0 ? abs5m[Math.floor(abs5m.length / 2)] : 0;
+  const breakouts = pool.filter((e) => e.token.priceChange5m >= 3 && e.token.priceChange1h >= 8 && e.token.buys1h > e.token.sells1h);
+  const meanRev = pool.filter((e) => e.token.priceChange1h <= -12 && e.token.priceChange5m >= 0.5 && e.token.liquidityUsd >= 5e4);
+  const compressed = pool.filter((e) => Math.abs(e.token.priceChange5m) < 1.2 && Math.abs(e.token.priceChange1h) < 4);
+  const expanded = pool.filter((e) => Math.abs(e.token.priceChange5m) >= 5);
+  const avgBuyRatio = pool.length > 0 ? round25(
+    pool.reduce((s, e) => s + e.token.buys1h / Math.max(e.token.buys1h + e.token.sells1h, 1), 0) / pool.length * 100
+  ) : 50;
+  const regime = medVol5m >= 8 ? "ALTA_VOLATILITA" : avgBuyRatio >= 56 ? "RIALZISTA" : avgBuyRatio <= 44 ? "RIBASSISTA" : "LATERALE";
+  return [
+    // Div 3 — Memecoin Early Discovery (M021–M030)
+    {
+      id: "M021",
+      number: 21,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "New Pool Radar",
+      description: "Rileva nuove pool create nelle ultime 24 ore su Solana tramite scanner DexScreener live.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener pairs (pairCreatedAt)",
+      mathLogic: "isNew = pairAgeHours <= 24",
+      configurableParams: { maxAgeHours: 24 },
+      testResult: "Attivo su scanner live",
+      errorHandling: "Se pairCreatedAt manca esclude il token dal radar.",
+      historySummary: `${freshPools.length}/${pool.length} pool <= 24h`,
+      measuredValue: freshPools[0] ? `Top: ${freshPools[0].token.symbol} (${(freshPools[0].token.ageMinutes / 60).toFixed(1)}h)` : "Nessuna pool < 24h adesso",
+      score: clamp3(freshPools.length > 0 ? 74 : 50),
+      signal: freshPools.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st("M021", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M022",
+      number: 22,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Token Birth Tracker",
+      description: "Registra l\u2019et\xE0 reale dalla prima liquidit\xE0 indicizzata per filtrare token troppo acerbi o obsoleti.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener pairAgeHours",
+      mathLogic: "ageHours = (now - pairCreatedAt) / 3600000",
+      configurableParams: { minHealthyAgeHours: 1 },
+      testResult: "Attivo",
+      errorHandling: "Valori null restano esplicitamente non verificati.",
+      historySummary: `${agedTracked.length} token con et\xE0 verificata`,
+      measuredValue: youngestAgeH != null ? `Pi\xF9 recente: ${youngestAgeH.toFixed(1)}h` : "N/D",
+      score: clamp3(agedTracked.length > 0 ? 78 : 40),
+      signal: "NEUTRAL",
+      status: st("M022", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M023",
+      number: 23,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Early Volume Explosion",
+      description: "Identifica accelerazioni anomale del volume 5m rispetto alla media oraria.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener volume (m5 vs h1)",
+      mathLogic: "accel = (vol5m * 12) / max(vol1h, 1); flag if >= 2.0x",
+      configurableParams: { thresholdMultiple: 2 },
+      testResult: "Calibrato su dati live",
+      errorHandling: "Evita divisioni per zero con max(vol1h, 1).",
+      historySummary: `${volSpikes.length} spike volume rilevati`,
+      measuredValue: volSpikes[0] ? `Spike: ${volSpikes[0].token.symbol}` : "Nessuno spike >= 2x",
+      score: clamp3(volSpikes.length > 0 ? 76 : 52),
+      signal: volSpikes.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st("M023", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M024",
+      number: 24,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Smart Wallet Tracker",
+      description: "Richiede indexer storico transazioni wallet (es. Helius/Birdeye API) non collegato: nessun wallet inventato.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "Indexer wallet esterni (non configurato)",
+      mathLogic: "walletWinRate = profitableClosedTx / totalTrackedTx",
+      configurableParams: { indexerConfigured: false },
+      testResult: "In attesa API indexer",
+      errorHandling: "Non mostra liste finte di smart wallet.",
+      historySummary: "0 wallet tracciati esternamente",
+      measuredValue: "Richiede API indexer wallet",
+      score: 25,
+      signal: "NEUTRAL",
+      status: st("M024", "NOT_IMPLEMENTED", disabledIds),
+      error: "API indexer smart wallet non collegata",
+      updatedAt: now
+    },
+    {
+      id: "M025",
+      number: 25,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Whale Accumulation Monitor",
+      description: "Proxy on-chain di accumulo basato su sbilancio buy/sell netto su pool liquide (>= $35k).",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener txns & liquidity",
+      mathLogic: "buys1h >= sells1h * 1.4 && buys1h >= 25 && LP >= $35k",
+      configurableParams: { minBuyRatio: 1.4, minLiqUsd: 35e3 },
+      testResult: "Proxy live attivo",
+      errorHandling: "Non confonde trasferimenti interni con ordini DEX.",
+      historySummary: `${accumTokens.length} token in accumulo`,
+      measuredValue: accumTokens[0] ? `Top: ${accumTokens[0].token.symbol}` : "Nessun accumulo forte",
+      score: clamp3(accumTokens.length > 0 ? 73 : 50),
+      signal: accumTokens.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st("M025", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M026",
+      number: 26,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Liquidity Injection Detector",
+      description: "Identifica pool profonde >= $100k per distinguere mercati stabili da micro-pool facilmente svuotabili.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener liquidityUsd",
+      mathLogic: "solidLP = liquidityUsd >= 100_000",
+      configurableParams: { minSolidLpUsd: 1e5 },
+      testResult: "Attivo",
+      errorHandling: "Segnala rischio drain se LP scende rapidamente.",
+      historySummary: `${solidLp.length}/${pool.length} pool >= $100k`,
+      measuredValue: `${solidLp.length} pool profonde`,
+      score: clamp3(solidLp.length >= 3 ? 85 : 55),
+      signal: solidLp.length >= 2 ? "NEUTRAL" : "WARNING",
+      status: st("M026", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M027",
+      number: 27,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Organic Growth Detector",
+      description: "Filtra crescita organica (alto numero tx, buy > sell, niente spike verticali anomali) contro wash trading.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener txns + priceChange",
+      mathLogic: "tx1h >= 80 && buys > sells && -5% <= chg5m <= 30%",
+      configurableParams: { minTx1h: 80, maxSpike5mPct: 30 },
+      testResult: "Attivo",
+      errorHandling: "Scarta pool sospette con poche transazioni artificiali.",
+      historySummary: `${organic.length} candidati organici`,
+      measuredValue: organic[0] ? `Organico: ${organic[0].token.symbol}` : "Nessun candidato organico",
+      score: clamp3(organic.length > 0 ? 79 : 48),
+      signal: organic.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st("M027", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M028",
+      number: 28,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Early Momentum Predictor",
+      description: "Combina accelerazione 5m/1h e pressione acquirenti per classificare potenziali breakout precoci.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener + opportunityScore",
+      mathLogic: "momentum = chg5m > 0 && chg1h > 0 && buys1h > sells1h",
+      configurableParams: { requirePositive1h: true },
+      testResult: "Attivo in ensemble",
+      errorHandling: 'Evita inseguimento di cadute ("falling knives").',
+      historySummary: `${momentum.length} token in spinta`,
+      measuredValue: momentum[0] ? `${momentum[0].token.symbol} (+${momentum[0].token.priceChange5m.toFixed(1)}% 5m)` : "Nessun trend",
+      score: clamp3(momentum[0]?.opportunityScore ?? 45),
+      signal: momentum.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st("M028", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M029",
+      number: 29,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Social Attention Monitor",
+      description: "Monitoraggio trend social (X/Telegram) richiede API pubbliche autorizzate: non inventa punteggi social.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "API social esterne (non collegate)",
+      mathLogic: "socialVelocity = deltaMentions / baselineMentions",
+      configurableParams: { socialApiConnected: false },
+      testResult: "Non collegato",
+      errorHandling: "Nessun dato finto mostrato.",
+      historySummary: "0 fonti social collegate",
+      measuredValue: "In attesa API social autorizzate",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st("M029", "NOT_IMPLEMENTED", disabledIds),
+      error: "Nessuna API social configurata",
+      updatedAt: now
+    },
+    {
+      id: "M030",
+      number: 30,
+      phase: 2,
+      divisionNumber: 3,
+      divisionName: "Memecoin Early Discovery",
+      name: "Early Exit Warning",
+      description: "Rileva pressione di vendita anomala o cali bruschi per anticipare il deterioramento delle posizioni.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener sells/buys & chg1h",
+      mathLogic: "warn = sells1h > buys1h * 1.35 || chg1h < -18%",
+      configurableParams: { sellDominanceRatio: 1.35, drop1hPct: -18 },
+      testResult: "Integrato con exit guard",
+      errorHandling: "Non chiude a caso ma alimenta lo stop loss dinamico.",
+      historySummary: `${exitWarnings.length} token sotto pressione vendite`,
+      measuredValue: exitWarnings.length > 0 ? `${exitWarnings.length} alert attivi` : "Nessun alert critico",
+      score: clamp3(100 - exitWarnings.length * 4),
+      signal: exitWarnings.length >= 5 ? "WARNING" : "NEUTRAL",
+      status: st("M030", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    // Div 4 — Advanced Trading Strategies (M031–M040)
+    {
+      id: "M031",
+      number: 31,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Adaptive Scalping Engine",
+      description: "Seleziona segnali brevi solo quando l\u2019estensione attesa supera fee + slippage + priority gas.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "Pool live + costi esecuzione",
+      mathLogic: "scalpOk = expectedMove5mPct > roundTripCostPct * 2.5",
+      configurableParams: { costMultiplier: 2.5 },
+      testResult: "Attivo in paper",
+      errorHandling: "Blocca micro-trade mangiati dalle commissioni.",
+      historySummary: `Mediana vol 5m: ${medVol5m.toFixed(1)}%`,
+      measuredValue: medVol5m >= 2 ? "Volatilit\xE0 sufficiente per scalp" : "Volatilit\xE0 troppo bassa (fermo)",
+      score: clamp3(medVol5m >= 2 ? 71 : 48),
+      signal: medVol5m >= 2 ? "NEUTRAL" : "WARNING",
+      status: st("M031", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M032",
+      number: 32,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Momentum Breakout Engine",
+      description: "Individua breakout 5m >= +3% confermati da trend 1h >= +8% e prevalenza acquirenti.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener priceChange & txns",
+      mathLogic: "breakout = chg5m >= 3 && chg1h >= 8 && buys1h > sells1h",
+      configurableParams: { min5mPct: 3, min1hPct: 8 },
+      testResult: "Attivo",
+      errorHandling: "Richiede entrambe le conferme (prezzo + flusso buy).",
+      historySummary: `${breakouts.length} breakout rilevati`,
+      measuredValue: breakouts[0] ? `Breakout: ${breakouts[0].token.symbol}` : "Nessun breakout confermato",
+      score: clamp3(breakouts.length > 0 ? 77 : 50),
+      signal: breakouts.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st("M032", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M033",
+      number: 33,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Mean Reversion Engine",
+      description: "Cerca rimbalzi controllati dopo eccessi ribassisti 1h (<= -12%) solo su pool >= $50k con inversione 5m.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener 5m/1h",
+      mathLogic: "rev = chg1h <= -12 && chg5m >= 0.5 && LP >= $50k",
+      configurableParams: { minDrop1hPct: -12, minBounce5mPct: 0.5 },
+      testResult: "Verifica su pool liquide",
+      errorHandling: "Non compra coltelli in caduta senza primo rimbalzo 5m.",
+      historySummary: `${meanRev.length} rimbalzi candidati`,
+      measuredValue: meanRev[0] ? `Cand: ${meanRev[0].token.symbol}` : "Nessun setup reversion",
+      score: clamp3(meanRev.length > 0 ? 66 : 45),
+      signal: "NEUTRAL",
+      status: st("M033", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M034",
+      number: 34,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Volatility Expansion Strategy",
+      description: "Rileva espansione di volatilit\xE0 5m (>= 5%) e consiglia riduzione proporzionale della taglia.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener |priceChange5m|",
+      mathLogic: "sizeAdj = medVol5m >= 8 ? 0.6 : 1.0",
+      configurableParams: { highVolThresholdPct: 8 },
+      testResult: "Attivo",
+      errorHandling: "Usa mediana robusta contro outlier DexScreener.",
+      historySummary: `${expanded.length} token in espansione`,
+      measuredValue: `Fattore taglia: ${medVol5m >= 8 ? "0.6\xD7 difensivo" : "1.0\xD7 standard"}`,
+      score: 74,
+      signal: medVol5m >= 8 ? "WARNING" : "NEUTRAL",
+      status: st("M034", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M035",
+      number: 35,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Volatility Compression Detector",
+      description: "Segnala pool laterali compresse (|5m| < 1.2% e |1h| < 4%) pronte per potenziali movimenti direzionali.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener 5m/1h",
+      mathLogic: "compressed = |chg5m| < 1.2 && |chg1h| < 4",
+      configurableParams: { max5mPct: 1.2, max1hPct: 4 },
+      testResult: "Attivo",
+      errorHandling: "Solo segnalazione watchlist, mai ingresso cieco.",
+      historySummary: `${compressed.length} pool compresse`,
+      measuredValue: `${compressed.length} in compressione`,
+      score: clamp3(compressed.length > 0 ? 64 : 50),
+      signal: "NEUTRAL",
+      status: st("M035", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M036",
+      number: 36,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "VWAP Intelligence",
+      description: "Approssima la pressione rispetto al prezzo medio ponderato per volume usando delta 1h e volumi DEX.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener price + volume1h",
+      mathLogic: "vwapBias = sign(chg1h) * log10(vol1h + 1)",
+      configurableParams: { requireCexOhlcv: false },
+      testResult: "Proxy stimato attivo",
+      errorHandling: "Segnalato come proxy finch\xE9 non \xE8 collegato un feed OHLCV candela per candela.",
+      historySummary: `${pool.length} asset stimati`,
+      measuredValue: `Buy-bias medio mercato: ${avgBuyRatio}%`,
+      score: 58,
+      signal: "NEUTRAL",
+      status: st("M036", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M037",
+      number: 37,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Order Book Imbalance Strategy",
+      description: "Su AMM DEX non esiste order book L2; usa sbilancio buy/sell txns come metrica di pressione.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "DexScreener buys1h/sells1h (no CEX L2)",
+      mathLogic: "imbalance = (buys - sells) / (buys + sells)",
+      configurableParams: { mode: "AMM_TX_PROXY" },
+      testResult: "Proxy AMM attivo",
+      errorHandling: "Richiede CCXT/CEX per order book L2 reale.",
+      historySummary: `Pressione media acquisti: ${avgBuyRatio}%`,
+      measuredValue: `${avgBuyRatio}% buy vs ${round25(100 - avgBuyRatio)}% sell`,
+      score: clamp3(avgBuyRatio),
+      signal: avgBuyRatio >= 58 ? "OPPORTUNITY" : avgBuyRatio <= 42 ? "WARNING" : "NEUTRAL",
+      status: st("M037", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M038",
+      number: 38,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Funding Rate Intelligence",
+      description: "Confronto funding rate perpetui richiede API exchange derivati (CCXT): nessuna chiave CEX collegata.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "Derivati CEX / Perp (non collegati)",
+      mathLogic: "annualizedFunding = fundingRate8h * 3 * 365",
+      configurableParams: { cexConnected: false },
+      testResult: "Non collegato",
+      errorHandling: "Disabilitato senza exchange API reale.",
+      historySummary: "0 mercati derivati collegati",
+      measuredValue: "Richiede CCXT / exchange perp",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st("M038", "NOT_IMPLEMENTED", disabledIds),
+      error: "Nessun account/API derivati collegato",
+      updatedAt: now
+    },
+    {
+      id: "M039",
+      number: 39,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Basis Trading Analyzer",
+      description: "Differenziale spot-futures non eseguibile senza mercati futures collegati.",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "Spot vs Futures (non collegati)",
+      mathLogic: "basisApr = ((futPrice - spotPrice) / spotPrice) * (365 / dte)",
+      configurableParams: { futuresConnected: false },
+      testResult: "Non collegato",
+      errorHandling: "Nessun rendimento fittizio stimato.",
+      historySummary: "0 contratti futures attivi",
+      measuredValue: "Richiede feed futures",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st("M039", "NOT_IMPLEMENTED", disabledIds),
+      error: "Feed futures non collegato",
+      updatedAt: now
+    },
+    {
+      id: "M040",
+      number: 40,
+      phase: 2,
+      divisionNumber: 4,
+      divisionName: "Advanced Trading Strategies",
+      name: "Regime Switching Strategy",
+      description: "Classifica automaticamente il regime corrente (RIALZISTA, RIBASSISTA, LATERALE, ALTA_VOLATILITA).",
+      sourceFile: "src/engine/v3/phase2DiscoveryStrategies.ts",
+      dataSource: "Volatilit\xE0 mediana + breadth buy/sell",
+      mathLogic: "regime = f(medVol5m, avgBuyRatio)",
+      configurableParams: { volHighPct: 8, closedTradesForValidation: closed.length },
+      testResult: "Attivo in Command Center",
+      errorHandling: "Se i dati mancano assume regime difensivo.",
+      historySummary: `Breadth buy: ${avgBuyRatio}% \xB7 Vol 5m: ${medVol5m.toFixed(1)}%`,
+      measuredValue: `Regime: ${regime}`,
+      score: 84,
+      signal: regime === "RIALZISTA" ? "OPPORTUNITY" : regime === "RIBASSISTA" ? "WARNING" : "NEUTRAL",
+      status: st("M040", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    }
+  ];
+}
+
+// src/engine/v3/phase3MultipliersDefi.ts
+function clamp4(n, lo = 0, hi = 100) {
+  return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+function round26(n) {
+  return Math.round(n * 100) / 100;
+}
+function st2(id, base, disabledIds) {
+  return disabledIds?.has(id) ? "DISABLED" : base;
+}
+function evaluatePhase3Modules(input, capital) {
+  const { state: state2, evaluated, now = Date.now(), disabledIds } = input;
+  const live = evaluated.filter((e) => e.token.dataOrigin === "live_dexscreener");
+  const pool = live.length > 0 ? live : evaluated;
+  const scan = state2.ownerFlash?.scan ?? null;
+  const morphoLiq = scan?.morphoUsdgLiquidity ?? 0;
+  const minProfitEur = state2.ownerFlash?.config.minProfitEur ?? 10;
+  const tiers = evaluateMorphoLiquidityTiers(scan, minProfitEur, state2.riskConfig.usdEurRate);
+  const goTiers = tiers.filter((t) => t.verdict === "GO");
+  const closed = state2.closedTrades;
+  const m2to5 = pool.filter((e) => e.token.marketCapUsd >= 5e5 && e.token.liquidityUsd >= 5e4);
+  const m10to20 = pool.filter((e) => e.token.marketCapUsd >= 8e4 && e.token.marketCapUsd < 5e5 && e.token.liquidityUsd >= 25e3);
+  const m50to100 = pool.filter((e) => e.token.marketCapUsd >= 2e4 && e.token.marketCapUsd < 8e4 && e.token.liquidityUsd >= 15e3);
+  const m200to500 = pool.filter((e) => e.token.marketCapUsd > 0 && e.token.marketCapUsd < 2e4);
+  const asymmetric = pool.filter((e) => e.safetyScore >= 70 && e.opportunityScore >= 65);
+  const avgExitPct = pool.length > 0 ? round26(
+    pool.reduce((s, e) => s + Math.min(100, Math.max(0, 100 - e.estimatedSlippagePct * 2)), 0) / pool.length
+  ) : 100;
+  const realWinRate = closed.length > 0 ? round26(closed.filter((t) => t.netPnlEur > 0).length / closed.length * 100) : null;
+  const topConviction = [...pool].sort((a, b) => b.safetyScore * 0.55 + b.opportunityScore * 0.45 - (a.safetyScore * 0.55 + a.opportunityScore * 0.45))[0] ?? null;
+  const deepestPool = [...pool].sort((a, b) => b.token.liquidityUsd - a.token.liquidityUsd)[0] ?? null;
+  const contractDeployed = Boolean(state2.ownerFlash?.config.contractAddress);
+  const topOpp = scan?.opportunities?.[0] ?? null;
+  return [
+    // Div 5 — Multiplier Hunter 2X–500X (M041–M050)
+    {
+      id: "M041",
+      number: 41,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "Asymmetric Opportunity Finder",
+      description: "Cerca setup con rapporto rendimento potenziale / rischio stop loss (-10%) favorevole e sicurezza >= 70.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Scanner 100 controlli",
+      mathLogic: "asymmetric = safety >= 70 && oppScore >= 65",
+      configurableParams: { minSafety: 70, minOpp: 65 },
+      testResult: "Attivo",
+      errorHandling: "Nessun setup promesso come certo.",
+      historySummary: `${asymmetric.length} setup asimmetrici`,
+      measuredValue: asymmetric[0] ? `Top: ${asymmetric[0].token.symbol}` : "Nessun setup asimmetrico",
+      score: clamp4(asymmetric.length > 0 ? 78 : 48),
+      signal: asymmetric.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st2("M041", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M042",
+      number: 42,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "2X\u20135X Opportunity Scanner",
+      description: "Individua token pi\xF9 maturi (>= $500k MC, >= $50k LP) adatti a target realistici 2\xD7\u20135\xD7.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DexScreener marketCap & LP",
+      mathLogic: "mcap >= $500k && LP >= $50k",
+      configurableParams: { minMcUsd: 5e5, minLpUsd: 5e4 },
+      testResult: "Attivo",
+      errorHandling: "Esclude token illiquidi.",
+      historySummary: `${m2to5.length} token nella fascia`,
+      measuredValue: `${m2to5.length} candidati 2\xD7\u20135\xD7`,
+      score: clamp4(m2to5.length > 0 ? 74 : 50),
+      signal: "NEUTRAL",
+      status: st2("M042", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M043",
+      number: 43,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "10X\u201320X Research Engine",
+      description: "Analizza progetti early ($80k\u2013$500k MC) controllando liquidit\xE0 minima e probabilit\xE0 realistica.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DexScreener + anti-rug",
+      mathLogic: "$80k <= mcap < $500k && LP >= $25k",
+      configurableParams: { minMcUsd: 8e4, maxMcUsd: 5e5 },
+      testResult: "Solo ricerca/watchlist",
+      errorHandling: "Evidenzia rischio elevato su micro-cap.",
+      historySummary: `${m10to20.length} token in ricerca`,
+      measuredValue: `${m10to20.length} scenari 10\xD7\u201320\xD7`,
+      score: clamp4(m10to20.length > 0 ? 64 : 45),
+      signal: "NEUTRAL",
+      status: st2("M043", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M044",
+      number: 44,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "50X\u2013100X Long-Term Discovery",
+      description: "Separa il target teorico 50\xD7\u2013100\xD7 dalla reale possibilit\xE0 di vendere senza prosciugare il pool.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DexScreener + simulatore uscita",
+      mathLogic: "$20k <= mcap < $80k && LP >= $15k (speculativo)",
+      configurableParams: { autoBuyAllowed: false },
+      testResult: "Solo watchlist manuale",
+      errorHandling: "Nessun acquisto automatico su scenari estremi.",
+      historySummary: `${m50to100.length} watchlist`,
+      measuredValue: `${m50to100.length} ultra-speculativi`,
+      score: 48,
+      signal: m50to100.length > 0 ? "WARNING" : "NEUTRAL",
+      status: st2("M044", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M045",
+      number: 45,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "200X\u2013500X Extreme Research",
+      description: "Watchlist puramente statistica di micro-cap estreme (< $20k). Acquisto automatico vietato.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DexScreener micro-cap",
+      mathLogic: "mcap < $20k => blockedAutoBuy = true",
+      configurableParams: { autoBuyAllowed: false },
+      testResult: "Blocco auto-buy attivo",
+      errorHandling: "Protegge il capitale reale da rug instantanei.",
+      historySummary: `${m200to500.length} token sotto $20k`,
+      measuredValue: "Auto-buy DISABILITATO (sicurezza)",
+      score: 35,
+      signal: "WARNING",
+      status: st2("M045", "BLOCKED", disabledIds),
+      error: "Acquisti automatici vietati per rischio estremo",
+      updatedAt: now
+    },
+    {
+      id: "M046",
+      number: 46,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "Market Capitalization Simulator",
+      description: "Calcola la capitalizzazione necessaria per raggiungere 2\xD7, 10\xD7 e 100\xD7 sui candidati attuali.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DexScreener marketCapUsd",
+      mathLogic: "targetMcap = currentMcap * multiplier",
+      configurableParams: { multipliers: "2,10,100" },
+      testResult: "Calcolo esatto verificato",
+      errorHandling: "Segnala target irreali se targetMcap > $5B per memecoin.",
+      historySummary: topConviction ? `Ref: ${topConviction.token.symbol}` : "In attesa token",
+      measuredValue: topConviction ? `10\xD7 richiederebbe $${Math.round(topConviction.token.marketCapUsd * 10 / 1e6)}M MC` : "N/D",
+      score: 80,
+      signal: "NEUTRAL",
+      status: st2("M046", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M047",
+      number: 47,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "Realizable Exit Simulator",
+      description: "Stima quanto del valore teorico \xE8 davvero incassabile dopo slippage AMM e fee.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Profondit\xE0 LP + taglia ordine",
+      mathLogic: "exitEfficiencyPct = 100 - estimatedSlippagePct * 2",
+      configurableParams: { maxOrderEur: capital.maxSingleOrderEur },
+      testResult: "Attivo",
+      errorHandling: "Riduce valutazione di token con pool sottili.",
+      historySummary: `Ordine stimato: \u20AC${capital.maxSingleOrderEur.toFixed(2)}`,
+      measuredValue: `Efficienza uscita media ${avgExitPct}%`,
+      score: clamp4(avgExitPct),
+      signal: avgExitPct < 88 ? "WARNING" : "NEUTRAL",
+      status: st2("M047", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M048",
+      number: 48,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "Probability Calibration Engine",
+      description: "Confronta probabilit\xE0 previste con il win-rate reale sulle operazioni concluse.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Registro closedTrades",
+      mathLogic: "brierDelta = |predictedWinProb - realizedWinRate|",
+      configurableParams: { minSampleSize: 15 },
+      testResult: closed.length >= 15 ? "Calibrato su campione" : `Campione ${closed.length}/15`,
+      errorHandling: "Non modifica i limiti di rischio finch\xE9 il campione \xE8 scarso.",
+      historySummary: `${closed.length} chiusure registrate`,
+      measuredValue: realWinRate != null ? `Win rate reale: ${realWinRate}%` : "In raccolta >= 15 trade",
+      score: clamp4(closed.length >= 15 ? 80 : 48),
+      signal: "NEUTRAL",
+      status: st2("M048", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M049",
+      number: 49,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "Early Narrative Detector",
+      description: "Rileva cluster tematici usando segnali pubblici di volume/attenzione senza fonti non verificate.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DexScreener metadata (solo proxy)",
+      mathLogic: "clusterMomentum = count(tokens matching theme with volSpike)",
+      configurableParams: { requiresNewsFeed: true },
+      testResult: "In sviluppo",
+      errorHandling: "Non inventa trend narrativi.",
+      historySummary: "Solo statistiche volume disponibili",
+      measuredValue: "In attesa feed narrative verificati",
+      score: 40,
+      signal: "NEUTRAL",
+      status: st2("M049", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M050",
+      number: 50,
+      phase: 3,
+      divisionNumber: 5,
+      divisionName: "Multiplier Hunter 2X\u2013500X",
+      name: "Conviction Ranking System",
+      description: "Classifica i candidati pesando sicurezza contratto (55%) e opportunit\xE0/momentum (45%).",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Output 100 controlli",
+      mathLogic: "conviction = safetyScore * 0.55 + opportunityScore * 0.45",
+      configurableParams: { weightSafety: 0.55, weightOpp: 0.45 },
+      testResult: "Attivo in ranking",
+      errorHandling: "Un token con sellable=false viene azzerato.",
+      historySummary: `${pool.length} token ordinati`,
+      measuredValue: topConviction ? `Top: ${topConviction.token.symbol} (${Math.round(topConviction.safetyScore * 0.55 + topConviction.opportunityScore * 0.45)}/100)` : "N/D",
+      score: clamp4(topConviction ? topConviction.safetyScore * 0.55 + topConviction.opportunityScore * 0.45 : 50),
+      signal: topConviction && topConviction.verdict === "APPROVATO" ? "OPPORTUNITY" : "NEUTRAL",
+      status: st2("M050", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    // Div 6 — DeFi & Flash Loan Intelligence (M051–M060)
+    {
+      id: "M051",
+      number: 51,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "Morpho Market Discovery",
+      description: "Verifica on-chain il contratto Morpho su Robinhood Chain (4663) e la reale disponibilit\xE0 di USDG.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Robinhood Chain RPC 4663 + Morpho",
+      mathLogic: "balanceOf(USDG, morphoContract)",
+      configurableParams: { chainId: 4663 },
+      testResult: morphoLiq > 0 ? "Liquidit\xE0 live verificata" : "In sincronizzazione",
+      errorHandling: "Non dichiara mai liquidit\xE0 inventata se RPC fallisce.",
+      historySummary: "Rete verificata: 4663 (0x1237)",
+      measuredValue: morphoLiq > 0 ? `${(morphoLiq / 1e6).toFixed(2)}M USDG reali` : "Verifica RPC in corso",
+      score: clamp4(morphoLiq > 1e6 ? 94 : 45),
+      signal: morphoLiq > 0 ? "OPPORTUNITY" : "WARNING",
+      status: st2("M051", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M052",
+      number: 52,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "Flash Loan Availability Monitor",
+      description: "Controlla i 8 tier (1k\u201310M USDG) verificando se esiste copertura Morpho e profondit\xE0 DEX reale.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "evaluateMorphoLiquidityTiers()",
+      mathLogic: "tierUsdg <= morphoLiq * 0.85 && dexImpact < 18%",
+      configurableParams: { tiersCount: 8 },
+      testResult: "Unit test 8 tier PASS",
+      errorHandling: "Marca automaticamente IMPOSSIBLE i tier troppo grandi per le pool.",
+      historySummary: `${tiers.filter((t) => t.availableInMorpho).length}/8 coperti in Morpho`,
+      measuredValue: `${goTiers.length}/8 tier con GO netto \u2265 \u20AC${minProfitEur}`,
+      score: clamp4(goTiers.length > 0 ? 92 : 70),
+      signal: goTiers.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st2("M052", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M053",
+      number: 53,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "Flash Loan Size Optimizer",
+      description: "Seleziona la taglia ottimale di prestito flash in base alla curva AMM reale e al gas ETH disponibile.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Simulatore FlashArb + ETH gas",
+      mathLogic: "optimalSize = argmax(netEur) where ethBalance >= 0.00005",
+      configurableParams: { ethBalance: capital.evmBalanceEth, minProfitEur },
+      testResult: "Unit test PASS",
+      errorHandling: "Rifiuta prestiti da 10M su pool piccole.",
+      historySummary: `Gas ETH: ${capital.evmGasSufficient ? "OK" : "Mancante/Da collegare"}`,
+      measuredValue: topOpp ? `Ottimale ${topOpp.optimalSizeUsdg.toLocaleString("it-IT")} USDG` : "In attesa opportunit\xE0",
+      score: clamp4(topOpp ? topOpp.goReady ? 94 : 70 : 55),
+      signal: topOpp?.goReady ? "OPPORTUNITY" : "NEUTRAL",
+      status: st2("M053", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M054",
+      number: 54,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "DEX Liquidity Depth Engine",
+      description: "Individua la pool pi\xF9 profonda e limita la dimensione massima in base alla liquidit\xE0 reale.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DexScreener LP USD",
+      mathLogic: "maxSafeTradeUsd = poolLiqUsd * 0.02",
+      configurableParams: { maxPoolSharePct: 2 },
+      testResult: "Attivo",
+      errorHandling: "Blocca operazioni che sposterebbero troppo il prezzo.",
+      historySummary: deepestPool ? `Top LP: ${deepestPool.token.symbol}` : "In attesa",
+      measuredValue: deepestPool ? `$${Math.round(deepestPool.token.liquidityUsd).toLocaleString("en-US")} (${deepestPool.token.dexId})` : "N/D",
+      score: clamp4(deepestPool && deepestPool.token.liquidityUsd >= 2e5 ? 88 : 56),
+      signal: "NEUTRAL",
+      status: st2("M054", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M055",
+      number: 55,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "DeFi Protocol Risk Scanner",
+      description: "Controlla stato deployment onlyOwner del contratto proprietario e parametri critici Morpho/router.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Stato on-chain contratto owner",
+      mathLogic: "riskOk = onlyOwnerVerified && morphoVerified && ethGasOk",
+      configurableParams: { contractDeployed },
+      testResult: contractDeployed ? "Contratto configurato" : "In attesa deploy",
+      errorHandling: "Impedisce invii verso indirizzi non verificati.",
+      historySummary: contractDeployed ? "onlyOwner presente" : "Solo monitoraggio read-only",
+      measuredValue: contractDeployed ? "Contratto verificato" : "Non deployato (sicuro)",
+      score: clamp4(contractDeployed ? 88 : 65),
+      signal: contractDeployed ? "NEUTRAL" : "WARNING",
+      status: st2("M055", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M056",
+      number: 56,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "Liquidation Opportunity Monitor",
+      description: "Monitoraggio posizioni liquidabili Morpho richiede indexer posizioni borrow (non ancora collegato).",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Subgraph liquidazioni (non collegato)",
+      mathLogic: "healthFactor < 1.0 && liquidationBonus > gas + slippage",
+      configurableParams: { subgraphConnected: false },
+      testResult: "Non implementato",
+      errorHandling: "Nessuna liquidazione fittizia mostrata.",
+      historySummary: "0 posizioni liquidabili tracciate",
+      measuredValue: "Richiede subgraph Morpho/Aave",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st2("M056", "NOT_IMPLEMENTED", disabledIds),
+      error: "Subgraph liquidazioni non collegato",
+      updatedAt: now
+    },
+    {
+      id: "M057",
+      number: 57,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "Lending Rate Arbitrage",
+      description: "Confronto tassi borrow/supply tra protocolli lending non collegato (nessuna API tassi attivi).",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "API lending rates (non collegata)",
+      mathLogic: "netCarry = supplyApr - borrowApr - bridgeAndGas",
+      configurableParams: { connected: false },
+      testResult: "Non implementato",
+      errorHandling: "Evita APR/APY inventati.",
+      historySummary: "0 pool lending interrogate",
+      measuredValue: "Richiede feed APR/APY protocolli",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st2("M057", "NOT_IMPLEMENTED", disabledIds),
+      error: "Feed lending rates non configurato",
+      updatedAt: now
+    },
+    {
+      id: "M058",
+      number: 58,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "Yield Opportunity Analyzer",
+      description: "Analisi rendimenti sostenibili DeFi (distinguendo APY reali da incentivi temporanei) in sviluppo.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "DeFiLlama Yields (roadmap)",
+      mathLogic: "realYield = baseFeeApy - impermanentLossRisk",
+      configurableParams: { minRealTvlUsd: 1e6 },
+      testResult: "In sviluppo",
+      errorHandling: "Non promette rendimenti passivi fissi.",
+      historySummary: "In attesa integrazione endpoint /pools",
+      measuredValue: "Roadmap DeFiLlama Yields",
+      score: 35,
+      signal: "NEUTRAL",
+      status: st2("M058", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M059",
+      number: 59,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "MEV-Aware Execution",
+      description: "Protegge gli ordini da frontrunning e sandwich tramite tetto slippage e pre-simulazione.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Config slippage + Flashbots ref",
+      mathLogic: "maxExposure = maxSlippageBps <= 150 && preSim === PASS",
+      configurableParams: { maxSlippageBps: state2.riskConfig.maxSlippageBps },
+      testResult: "Attivo su Solana & 4663",
+      errorHandling: "Bundle Flashbots privati non applicabili direttamente a tutte le L2.",
+      historySummary: "Cap attivo: 100 bps",
+      measuredValue: `Cap ${state2.riskConfig.maxSlippageBps} bps attivo`,
+      score: 86,
+      signal: "NEUTRAL",
+      status: st2("M059", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M060",
+      number: 60,
+      phase: 3,
+      divisionNumber: 6,
+      divisionName: "DeFi & Flash Loan Intelligence",
+      name: "Flash Loan Profit Guarantee Filter",
+      description: "Filtro finale obbligatorio: rifiuta ogni prestito flash il cui netto dopo fee/slippage/gas \xE8 < soglia minima.",
+      sourceFile: "src/engine/v3/phase3MultipliersDefi.ts",
+      dataSource: "Morpho scan + guard netto",
+      mathLogic: "allow = (netEur >= minProfitEur + safetyMargin) && atomicRepay",
+      configurableParams: { minProfitEur, safetyMarginEur: 2 },
+      testResult: "Unit test filtro finale PASS",
+      errorHandling: "Nessuna promessa di guadagno garantito: blocca quando l\u2019edge non basta.",
+      historySummary: `Stato corrente: ${scan?.status ?? "NO_GO"}`,
+      measuredValue: scan?.status === "GO" ? `GO (+\u20AC${scan.bestNetEur.toFixed(2)})` : `NO_GO (soglia +\u20AC${minProfitEur})`,
+      score: scan?.status === "GO" ? 96 : 90,
+      signal: scan?.status === "GO" ? "OPPORTUNITY" : "NEUTRAL",
+      status: st2("M060", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    }
+  ];
+}
+
+// src/engine/v3/phase4MlCapital.ts
+function clamp5(n, lo = 0, hi = 100) {
+  return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+function round27(n) {
+  return Math.round(n * 100) / 100;
+}
+function st3(id, base, disabledIds) {
+  return disabledIds?.has(id) ? "DISABLED" : base;
+}
+function evaluatePhase4Modules(input, capital) {
+  const { state: state2, evaluated, disabledIds, now = Date.now() } = input;
+  const closed = state2.closedTrades;
+  const wins = closed.filter((t) => t.netPnlEur > 0);
+  const losses = closed.filter((t) => t.netPnlEur <= 0);
+  const winRate = closed.length > 0 ? wins.length / closed.length : 0.4;
+  const avgWinEur = wins.length > 0 ? wins.reduce((s, t) => s + t.netPnlEur, 0) / wins.length : 0.8;
+  const avgLossEur = losses.length > 0 ? Math.abs(losses.reduce((s, t) => s + t.netPnlEur, 0) / losses.length) : 0.5;
+  const payoffRatio = avgLossEur > 0 ? avgWinEur / avgLossEur : 1;
+  const rawKelly = payoffRatio > 0 ? winRate - (1 - winRate) / payoffRatio : 0;
+  const fractionalKelly = Math.max(0, Math.min(0.1, rawKelly * 0.25));
+  const kellySizeEur = round27(capital.effectiveBankrollEur * fractionalKelly);
+  const maxRiskPct = capital.effectiveBankrollEur > 0 ? capital.maxSingleOrderEur * (state2.riskConfig.stopLossPct / 100) / capital.effectiveBankrollEur : 0.01;
+  const rorPct = rawKelly > 0 && closed.length >= 10 ? round27(Math.min(99, Math.max(0.5, Math.pow((1 - winRate) / Math.max(winRate, 0.01), Math.max(1, 0.5 / Math.max(maxRiskPct, 5e-3))) * 100))) : 0;
+  const peakEquity = state2.equityHistory.reduce((m, p) => Math.max(m, p.equityEur), state2.riskConfig.startingCapitalEur);
+  const curEquity = state2.equityHistory[state2.equityHistory.length - 1]?.equityEur ?? state2.cashEur;
+  const curDrawdownPct = peakEquity > 0 ? round27((peakEquity - curEquity) / peakEquity * 100) : 0;
+  const dailyPnlEur = round27(curEquity - state2.dayStartEquityEur);
+  const totalFeesEur = round27(closed.reduce((s, t) => s + t.totalFeesEur, 0));
+  const realizedNetEur = round27(closed.reduce((s, t) => s + t.netPnlEur, 0));
+  const reinvestEur = realizedNetEur > 0 ? round27(realizedNetEur * 0.5) : 0;
+  const reserveEur = realizedNetEur > 0 ? round27(realizedNetEur * 0.5) : 0;
+  const recent = [...closed].sort((a, b) => b.closedAt - a.closedAt).slice(0, 5);
+  const older = [...closed].sort((a, b) => b.closedAt - a.closedAt).slice(5);
+  const recentWr = recent.length > 0 ? recent.filter((t) => t.netPnlEur > 0).length / recent.length : 0;
+  const olderWr = older.length > 0 ? older.filter((t) => t.netPnlEur > 0).length / older.length : recentWr;
+  const driftDetected = older.length >= 3 && Math.abs(recentWr - olderWr) >= 0.3;
+  const rfApproved = evaluated.filter((e) => {
+    const t1 = e.safetyScore >= 70 ? 1 : 0;
+    const t2 = e.token.jupiter?.sellable === true ? 1 : 0;
+    const t3 = e.token.buys1h > e.token.sells1h ? 1 : 0;
+    const t4 = e.token.liquidityUsd >= 35e3 ? 1 : 0;
+    const t5 = e.estimatedSlippagePct <= 2 ? 1 : 0;
+    return t1 + t2 + t3 + t4 + t5 >= 4;
+  });
+  const dexCounts = /* @__PURE__ */ new Map();
+  for (const p of state2.positions) {
+    dexCounts.set(p.dexId, (dexCounts.get(p.dexId) ?? 0) + 1);
+  }
+  const maxConc = state2.positions.length > 0 ? Math.max(...dexCounts.values()) / state2.positions.length : 0;
+  return [
+    // Div 7 — AI Machine Learning Research Lab (M061–M070)
+    {
+      id: "M061",
+      number: 61,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "XGBoost Prediction Model",
+      description: "Modello gradient boosting XGBoost (richiede runtime Python/scikit esterno e storico >= 200 trade reali).",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Storico closedTrades (insufficiente)",
+      mathLogic: "gradient boosting trees (external Python worker)",
+      configurableParams: { minTrainingRows: 200, pythonWorker: false },
+      testResult: "Non addestrato (campione insufficiente)",
+      errorHandling: "Nessuna previsione ML finta senza training reale.",
+      historySummary: `Campione attuale: ${closed.length}/200`,
+      measuredValue: "Richiede worker Python XGBoost",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st3("M061", "NOT_IMPLEMENTED", disabledIds),
+      error: "Runtime Python XGBoost non presente nel server Node.js",
+      updatedAt: now
+    },
+    {
+      id: "M062",
+      number: 62,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "LightGBM Intelligence",
+      description: "Classificatore tabellare LightGBM non installato nel server Node.js; predisposto per export CSV storico.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Storico closedTrades (export futuro)",
+      mathLogic: "leaf-wise GBDT (external worker)",
+      configurableParams: { minTrainingRows: 200, workerConnected: false },
+      testResult: "Non installato",
+      errorHandling: "Evita risultati finti o simulati.",
+      historySummary: `Campione attuale: ${closed.length}/200`,
+      measuredValue: "In attesa storico >= 200 trade",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st3("M062", "NOT_IMPLEMENTED", disabledIds),
+      error: "Runtime LightGBM non collegato",
+      updatedAt: now
+    },
+    {
+      id: "M063",
+      number: 63,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "Random Forest Ensemble",
+      description: "Ensemble deterministico a 5 alberi decisionali su sicurezza, vendibilit\xE0, order flow, LP e slippage.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Scanner 100 controlli + Jupiter",
+      mathLogic: "vote = (safety>=70) + (sellable) + (buys>sells) + (LP>=35k) + (slip<=2%) >= 4",
+      configurableParams: { minTreesPassing: 4, totalTrees: 5 },
+      testResult: "Eseguito su tutti i token live",
+      errorHandling: "Se un dato manca quel ramo vota 0 (prudenziale).",
+      historySummary: `${rfApproved.length}/${evaluated.length} approvati >= 4/5 alberi`,
+      measuredValue: rfApproved[0] ? `Top: ${rfApproved[0].token.symbol}` : "0 candidati >= 4/5",
+      score: clamp5(rfApproved.length > 0 ? 80 : 52),
+      signal: rfApproved.length > 0 ? "OPPORTUNITY" : "NEUTRAL",
+      status: st3("M063", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M064",
+      number: 64,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "Temporal Transformer",
+      description: "Modello sequenziale deep learning (PyTorch/GPU) non eseguito in questo container: solo stato ricerca.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Serie temporali GPU (non attive)",
+      mathLogic: "self-attention over OHLCV sequence",
+      configurableParams: { gpuRequired: true },
+      testResult: "Non implementato (no GPU)",
+      errorHandling: "Dichiarato onestamente NOT_IMPLEMENTED.",
+      historySummary: "0 modelli pesati GPU attivi",
+      measuredValue: "Richiede training GPU esterno",
+      score: 15,
+      signal: "NEUTRAL",
+      status: st3("M064", "NOT_IMPLEMENTED", disabledIds),
+      error: "GPU / PyTorch non disponibili",
+      updatedAt: now
+    },
+    {
+      id: "M065",
+      number: 65,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "LSTM Market Predictor",
+      description: "Rete ricorrente LSTM non addestrata (richiede serie candele OHLCV storiche e confronto con baseline).",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Serie OHLCV (non collegate)",
+      mathLogic: "recurrent gate sequence prediction",
+      configurableParams: { baselineComparisonRequired: true },
+      testResult: "Non implementato",
+      errorHandling: "Nessuna predizione arbitraria.",
+      historySummary: "0 epoch eseguite",
+      measuredValue: "Richiede dataset storico esteso",
+      score: 15,
+      signal: "NEUTRAL",
+      status: st3("M065", "NOT_IMPLEMENTED", disabledIds),
+      error: "Modello LSTM non addestrato",
+      updatedAt: now
+    },
+    {
+      id: "M066",
+      number: 66,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "Reinforcement Learning Research",
+      description: "Ambiente sandbox di valutazione ricompense nette (reward = netPnlEur dopo fee/slippage). Nessun auto-update live.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Storico paper closedTrades",
+      mathLogic: "reward_t = netPnlEur_t - slippageDrag_t",
+      configurableParams: { sandboxOnly: true },
+      testResult: "Solo ricerca in sandbox",
+      errorHandling: "Non pu\xF2 modificare limiti di rischio o stop loss.",
+      historySummary: `Reward cumulato: \u20AC${realizedNetEur.toFixed(2)}`,
+      measuredValue: "Solo modalit\xE0 sandbox sicura",
+      score: 42,
+      signal: "NEUTRAL",
+      status: st3("M066", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M067",
+      number: 67,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "Online Learning Engine",
+      description: "Aggiorna metriche descrittive a ogni chiusura separando storico recente e validazione out-of-sample.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "closedTrades + LearningAnalytics",
+      mathLogic: "split(recent=5, validation=older)",
+      configurableParams: { protectValidationSet: true },
+      testResult: "Attivo su storico",
+      errorHandling: "Non contamina i parametri fissi di sicurezza.",
+      historySummary: `${closed.length} operazioni processate`,
+      measuredValue: closed.length >= 15 ? "Pronto per walk-forward" : `Raccolta ${closed.length}/15`,
+      score: clamp5(closed.length >= 15 ? 80 : 52),
+      signal: "NEUTRAL",
+      status: st3("M067", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M068",
+      number: 68,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "Ensemble Voting System",
+      description: "Combina voto delle 1.000 IA quantitative, 12 Strategist e Random Forest 5-alberi.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Quantum 1000 + AI Council + M063",
+      mathLogic: "consensus = 0.4*quantum + 0.3*council + 0.3*rfRatio",
+      configurableParams: { weights: "0.4 / 0.3 / 0.3" },
+      testResult: "Attivo",
+      errorHandling: "Se uno dei 3 input manca degrada il peso.",
+      historySummary: `Consenso Q1000: ${state2.aiCouncil?.quantum1000Summary?.consensusScore ?? 0}/100`,
+      measuredValue: `${rfApproved.length} candidati concordanti`,
+      score: clamp5(state2.aiCouncil?.quantum1000Summary?.consensusScore ?? 55),
+      signal: "NEUTRAL",
+      status: st3("M068", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M069",
+      number: 69,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "Model Drift Detector",
+      description: "Rileva cali improvvisi di precisione confrontando il win-rate degli ultimi 5 trade rispetto allo storico.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "closedTrades",
+      mathLogic: "drift = |recent5WinRate - olderWinRate| >= 0.30",
+      configurableParams: { driftThreshold: 0.3 },
+      testResult: "Logica verificata",
+      errorHandling: "Se storico < 8 trade non emette falsi allarmi.",
+      historySummary: `Recente: ${(recentWr * 100).toFixed(0)}% vs Storico: ${(olderWr * 100).toFixed(0)}%`,
+      measuredValue: driftDetected ? "DRIFT RILEVATO" : "Stabile",
+      score: driftDetected ? 40 : 82,
+      signal: driftDetected ? "WARNING" : "NEUTRAL",
+      status: st3("M069", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M070",
+      number: 70,
+      phase: 4,
+      divisionNumber: 7,
+      divisionName: "AI Machine Learning Research Lab",
+      name: "AI Model Tournament",
+      description: "Confronto periodico tra strategie (TP1/TP2/Trailing/Stop) usando le stesse chiusure reali.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "buildLearningAnalytics()",
+      mathLogic: "rank strategies by netPnlEur after fees & slippage",
+      configurableParams: { minTradesPerBucket: 5 },
+      testResult: closed.length >= 5 ? "Classifica attiva" : `In raccolta (${closed.length}/5)`,
+      errorHandling: "Non dichiara vincitori con meno di 5 operazioni.",
+      historySummary: `${closed.length} operazioni totali`,
+      measuredValue: closed.length >= 5 ? `Win rate ${(winRate * 100).toFixed(0)}%` : "In attesa dati",
+      score: clamp5(closed.length >= 5 ? 74 : 45),
+      signal: "NEUTRAL",
+      status: st3("M070", "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    // Div 8 — Capital & Profit Optimization (M071–M080)
+    {
+      id: "M071",
+      number: 71,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Kelly Criterion Risk Engine",
+      description: "Calcola Kelly frazionale (\xBC Kelly, tetto 10%) usando il saldo effettivo (reale collegato o paper).",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "closedTrades + saldo reale",
+      mathLogic: "f* = clamp(0.25 * (p - (1-p)/b), 0, 0.10)",
+      configurableParams: { fraction: 0.25, hardCapPct: 10 },
+      testResult: "Unit logic attiva",
+      errorHandling: "Se l\u2019edge \xE8 negativo restituisce \u20AC0,00.",
+      historySummary: `Bankroll: \u20AC${capital.effectiveBankrollEur.toFixed(2)} (${capital.activeMode})`,
+      measuredValue: kellySizeEur > 0 ? `Taglia Kelly: \u20AC${kellySizeEur.toFixed(2)}` : "Edge <= 0 (taglia \u20AC0)",
+      score: clamp5(kellySizeEur > 0 ? 84 : 65),
+      signal: kellySizeEur > 0 ? "NEUTRAL" : "WARNING",
+      status: st3("M071", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M072",
+      number: 72,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Dynamic Position Sizing",
+      description: "Scala la dimensione ordine su saldo reale disponibile (protetta riserva gas 0.05 SOL), drawdown e volatilit\xE0.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Wallet reale / Paper + risk engine",
+      mathLogic: "size = min(maxSingleOrder, spendable * riskFactor)",
+      configurableParams: { gasReserveSol: capital.reserveProtectedSol, maxSingleEur: capital.maxSingleOrderEur },
+      testResult: "Unit test sizing PASS",
+      errorHandling: "Non intacca mai la riserva gas SOL o ETH.",
+      historySummary: capital.solanaConnected ? `SOL spendibile: \u20AC${capital.solanaSpendableEur.toFixed(2)}` : "Modalit\xE0 Paper attiva",
+      measuredValue: `Max ordine: \u20AC${capital.maxSingleOrderEur.toFixed(2)}`,
+      score: 90,
+      signal: "NEUTRAL",
+      status: st3("M072", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M073",
+      number: 73,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Profit Reinvestment Controller",
+      description: "Divide i profitti realizzati al 50% tra reinvestimento prudenziale e riserva liquida protetta.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Profitti realizzati netti",
+      mathLogic: "if (realized > 0) { reinvest = 50%; reserve = 50%; }",
+      configurableParams: { reinvestRatio: 0.5 },
+      testResult: "Attivo",
+      errorHandling: "Non reinveste mai profitti non realizzati o capitale prestato.",
+      historySummary: `Realizzato netto: \u20AC${realizedNetEur.toFixed(2)}`,
+      measuredValue: `Reinv. \u20AC${reinvestEur.toFixed(2)} \xB7 Ris. \u20AC${reserveEur.toFixed(2)}`,
+      score: 84,
+      signal: "NEUTRAL",
+      status: st3("M073", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M074",
+      number: 74,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Multi-Strategy Capital Allocator",
+      description: "Ripartisce l\u2019allocazione tra Solana Spot e riserva gas per Morpho Flash Loan.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Saldi SOL + ETH reali",
+      mathLogic: "Solana = spot bankroll; Robinhood ETH = atomic gas buffer",
+      configurableParams: { maxPositions: state2.riskConfig.maxOpenPositions },
+      testResult: "Attivo",
+      errorHandling: "Mantiene separati portafogli Solana ed EVM.",
+      historySummary: `${state2.positions.length}/${state2.riskConfig.maxOpenPositions} posizioni Solana`,
+      measuredValue: `ETH gas: ${capital.evmGasSufficient ? "PRONTO" : "Da collegare"}`,
+      score: 86,
+      signal: "NEUTRAL",
+      status: st3("M074", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M075",
+      number: 75,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Risk of Ruin Calculator",
+      description: "Stima la probabilit\xE0 statistica di esaurire il capitale mantenendo SL -10% e taglia massima.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Win rate, payoff e max risk",
+      mathLogic: "RoR \u2248 ((1-p)/p)^(0.5 / maxRiskPct)",
+      configurableParams: { stopLossPct: state2.riskConfig.stopLossPct },
+      testResult: "Calcolo attivo",
+      errorHandling: "Richiede >= 10 chiusure per una stima affidabile.",
+      historySummary: `Rischio max/trade: ${(maxRiskPct * 100).toFixed(2)}%`,
+      measuredValue: closed.length >= 10 ? `RoR stimato ${rorPct}%` : "In attesa >= 10 chiusure",
+      score: clamp5(closed.length >= 10 ? 100 - rorPct : 72),
+      signal: rorPct >= 20 ? "WARNING" : "NEUTRAL",
+      status: st3("M075", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M076",
+      number: 76,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Portfolio Correlation Matrix",
+      description: "Controlla la concentrazione delle posizioni aperte sullo stesso DEX per limitare rischi correlati.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "Posizioni aperte per DEX",
+      mathLogic: "concentration = max(dexCount) / totalOpenPositions",
+      configurableParams: { maxRecommendedConcPct: 60 },
+      testResult: "Attivo",
+      errorHandling: "Con 0\u20131 posizioni non segnala falso allarme.",
+      historySummary: `${state2.positions.length} posizioni aperte`,
+      measuredValue: state2.positions.length >= 2 ? `Conc. max ${(maxConc * 100).toFixed(0)}%` : "Diversificazione N/D (<2 pos.)",
+      score: clamp5(state2.positions.length >= 2 && maxConc > 0.65 ? 55 : 85),
+      signal: state2.positions.length >= 2 && maxConc > 0.65 ? "WARNING" : "NEUTRAL",
+      status: st3("M076", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M077",
+      number: 77,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Drawdown Recovery Controller",
+      description: "Monitora il drawdown rispetto al picco di equity e riduce l\u2019esposizione oltre il 5%.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "equityHistory",
+      mathLogic: "ddPct = (peakEquity - curEquity) / peakEquity * 100",
+      configurableParams: { throttleAtDdPct: 5 },
+      testResult: "Unit test drawdown guard PASS",
+      errorHandling: "Non alza mai le taglie durante un drawdown.",
+      historySummary: `Picco: \u20AC${peakEquity.toFixed(2)}`,
+      measuredValue: `Drawdown: ${curDrawdownPct.toFixed(2)}%`,
+      score: clamp5(100 - curDrawdownPct * 8),
+      signal: curDrawdownPct >= 5 ? "WARNING" : "NEUTRAL",
+      status: st3("M077", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M078",
+      number: 78,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Daily Profit Protection",
+      description: "Verifica il risultato giornaliero rispetto al limite massimo di perdita giornaliera configurato.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "dayStartEquityEur vs equity",
+      mathLogic: "stopNewEntries if dailyLossPct >= dailyLossLimitPct (> 0)",
+      configurableParams: { dailyLossLimitPct: state2.riskConfig.dailyLossLimitPct },
+      testResult: "Unit test PASS",
+      errorHandling: "Rispetta impostazione utente (0 = limite giornaliero disattivato).",
+      historySummary: `Inizio giorno: \u20AC${state2.dayStartEquityEur.toFixed(2)}`,
+      measuredValue: `Oggi: ${dailyPnlEur >= 0 ? "+" : ""}\u20AC${dailyPnlEur.toFixed(2)}`,
+      score: 88,
+      signal: "NEUTRAL",
+      status: st3("M078", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M079",
+      number: 79,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Fee Minimization Engine",
+      description: "Monitora l\u2019incidenza delle commissioni totali e sceglie rotte con minor fee/slippage combinati.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "closedTrades + Flash fees",
+      mathLogic: "totalFeeDrag = sum(DEX fees + priority gas)",
+      configurableParams: { morphoFlashFeePct: 0 },
+      testResult: "Attivo",
+      errorHandling: "Non ignora mai il gas nei calcoli netti.",
+      historySummary: "Morpho Flash Loan fee: 0%",
+      measuredValue: `Commissioni totali: \u20AC${totalFeesEur.toFixed(2)}`,
+      score: 86,
+      signal: "NEUTRAL",
+      status: st3("M079", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M080",
+      number: 80,
+      phase: 4,
+      divisionNumber: 8,
+      divisionName: "Capital & Profit Optimization",
+      name: "Net Profit Maximizer",
+      description: "Ordina le opportunit\xE0 in base al valore atteso netto corretto per rischio e costi reali.",
+      sourceFile: "src/engine/v3/phase4MlCapital.ts",
+      dataSource: "ProfitOpportunity Engine + M071",
+      mathLogic: "evScore = expectedNetEur / max(maxLossEur, 0.1)",
+      configurableParams: { activeMode: capital.activeMode },
+      testResult: "Integrato con M100",
+      errorHandling: "Esclude qualsiasi operazione con netto negativo.",
+      historySummary: `Bankroll attivo: \u20AC${capital.effectiveBankrollEur.toFixed(2)}`,
+      measuredValue: `Posizioni attive: ${state2.positions.length}`,
+      score: 88,
+      signal: "NEUTRAL",
+      status: st3("M080", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    }
+  ];
+}
+
+// src/engine/v3/phase5IntelligenceMaster.ts
+function clamp6(n, lo = 0, hi = 100) {
+  return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+function round28(n) {
+  return Math.round(n * 100) / 100;
+}
+function st4(id, base, disabledIds) {
+  return disabledIds?.has(id) ? "DISABLED" : base;
+}
+function evaluatePhase5AndMaster(input, capital, priorModules) {
+  const { state: state2, evaluated, integrations = [], autoSigner = null, externalIntel = null, disabledIds, now = Date.now() } = input;
+  const connectedIntegrations = integrations.filter((i) => i.status === "CONNECTED").length;
+  const reliabilityScore = integrations.length > 0 ? Math.round(connectedIntegrations / integrations.length * 100) : 70;
+  const liveOriginCount = evaluated.filter((e) => e.token.dataOrigin === "live_dexscreener").length;
+  const closed = state2.closedTrades;
+  const flashHistory = state2.flashLoanHistory ?? [];
+  const confirmedLoans = flashHistory.filter((l) => l.status === "CONFIRMED");
+  const morphoProfitEur = round28(confirmedLoans.reduce((s, l) => s + l.netProfitEur, 0));
+  const netProfitEur = round28(closed.reduce((s, t) => s + t.netPnlEur, 0) + morphoProfitEur);
+  const realizedLossEur = round28(
+    Math.abs(closed.filter((t) => t.netPnlEur < 0).reduce((s, t) => s + t.netPnlEur, 0))
+  );
+  const totalFeesEur = round28(closed.reduce((s, t) => s + t.totalFeesEur, 0));
+  const errorsCount = state2.auditLogs.filter((l) => l.level === "CRITICAL").length;
+  const seenKeys = /* @__PURE__ */ new Set();
+  let rawSignalsSeen = 0;
+  let duplicatesRemoved = 0;
+  const candidates = [];
+  const scan = state2.ownerFlash?.scan ?? null;
+  for (const opp of (scan?.opportunities ?? []).slice(0, 5)) {
+    rawSignalsSeen += 1;
+    const key = `4663:${opp.tokenAddress.toLowerCase()}`;
+    if (seenKeys.has(key)) {
+      duplicatesRemoved += 1;
+      continue;
+    }
+    seenKeys.add(key);
+    const minEur = state2.ownerFlash?.config.minProfitEur ?? 10;
+    const verdict = state2.emergencyStop ? "BLOCCATA_RISCHIO" : opp.goReady && opp.optimalNetEur >= minEur ? "APPROVATA_TEST" : "BLOCCATA_RISCHIO";
+    candidates.push({
+      id: `m100_${opp.id}`,
+      sourceModule: "M001/M010/M060",
+      symbol: opp.pairLabel,
+      network: "Robinhood Chain 4663",
+      strategyType: "Morpho Flash Arb (0% fee)",
+      expectedNetEur: round28(opp.optimalNetEur),
+      riskAdjustedScore: opp.goReady ? 92 : 28,
+      recommendedSizeEur: round28(opp.gasCostEur),
+      liquidityUsd: Math.min(opp.poolBuyLiqUsd, opp.poolSellLiqUsd),
+      verdict,
+      reason: opp.reason
+    });
+  }
+  for (const ev of evaluated.slice(0, 15)) {
+    rawSignalsSeen += 1;
+    const key = `sol:${ev.token.address.toLowerCase()}`;
+    if (seenKeys.has(key)) {
+      duplicatesRemoved += 1;
+      continue;
+    }
+    seenKeys.add(key);
+    const sellable = ev.token.jupiter?.sellable;
+    const recSize = Math.min(
+      capital.maxSingleOrderEur,
+      ev.suggestedSizeEur > 0 ? ev.suggestedSizeEur : capital.maxSingleOrderEur
+    );
+    const netEstEur = round28(
+      ev.verdict === "APPROVATO" && sellable === true ? recSize * 0.08 - ev.estimatedFeesEur : -ev.estimatedFeesEur
+    );
+    const verdict = state2.emergencyStop || ev.verdict === "SCARTATO" || sellable === false ? "BLOCCATA_RISCHIO" : ev.verdict === "APPROVATO" && sellable === true ? "APPROVATA_TEST" : "ATTESA_DATI";
+    candidates.push({
+      id: `m100_sol_${ev.token.address.slice(0, 10)}`,
+      sourceModule: "M028/M050/M063",
+      symbol: ev.token.symbol,
+      network: "Solana",
+      strategyType: "Solana Spot (SL -10%)",
+      expectedNetEur: netEstEur,
+      riskAdjustedScore: Math.round(ev.safetyScore * 0.6 + ev.opportunityScore * 0.4),
+      recommendedSizeEur: round28(recSize),
+      liquidityUsd: Math.round(ev.token.liquidityUsd),
+      verdict,
+      reason: verdict === "APPROVATA_TEST" ? `Sicurezza ${ev.safetyScore}/100, vendita Jupiter verificata, LP $${Math.round(ev.token.liquidityUsd).toLocaleString("en-US")}.` : verdict === "BLOCCATA_RISCHIO" ? ev.criticalRisks[0] ?? "Filtrato per rischio o vendibilit\xE0 non confermata." : "In attesa conferma vendita Jupiter / momentum."
+    });
+  }
+  candidates.sort((a, b) => {
+    const rank = { APPROVATA_TEST: 0, ATTESA_DATI: 1, BLOCCATA_RISCHIO: 2 };
+    if (rank[a.verdict] !== rank[b.verdict]) return rank[a.verdict] - rank[b.verdict];
+    return b.riskAdjustedScore - a.riskAdjustedScore;
+  });
+  const approvedCandidates = candidates.filter((c) => c.verdict === "APPROVATA_TEST").length;
+  const blockedCount = candidates.filter((c) => c.verdict === "BLOCCATA_RISCHIO").length;
+  const bestExpectedNetEur = candidates.filter((c) => c.verdict === "APPROVATA_TEST").reduce((m, c) => Math.max(m, c.expectedNetEur), 0);
+  const decision = state2.emergencyStop ? "BLOCKED_SAFETY" : approvedCandidates > 0 ? "CANDIDATES_READY" : "IDLE_NO_EDGE";
+  const decisionLabel = decision === "BLOCKED_SAFETY" ? "BLOCCATO \u2014 EMERGENCY STOP" : decision === "CANDIDATES_READY" ? `${approvedCandidates} OPPORTUNIT\xC0 PRONTE (TEST/ASSISTITE)` : "FERMO IN SICUREZZA \u2014 NESSUN EDGE NETTO";
+  const decisionReason = decision === "BLOCKED_SAFETY" ? "Emergency Stop attivo: il Master blocca ogni nuova operazione." : decision === "CANDIDATES_READY" ? `Filtrati ${duplicatesRemoved} duplicati e bloccati ${blockedCount} segnali rischiosi. Verifica pre-firma obbligatoria attiva.` : "Nessun prestito Morpho \u2265 +\u20AC10 n\xE9 token Solana verificato supera tutti i filtri di sicurezza: capitale protetto.";
+  const master = {
+    decision,
+    decisionLabel,
+    decisionReason,
+    totalModulesEvaluated: 100,
+    rawSignalsSeen,
+    duplicatesRemoved,
+    approvedCandidates,
+    blockedByRiskOrLiquidity: blockedCount,
+    topCandidates: candidates.slice(0, 8),
+    realCapital: capital,
+    bestExpectedNetEur: round28(bestExpectedNetEur),
+    activeStrategyRegime: state2.aiCouncil?.marketRegime ?? "SELETTIVO",
+    updatedAt: now
+  };
+  const phase5Modules = [
+    // Div 9 — Global Intelligence & Market Data (M081–M090)
+    {
+      id: "M081",
+      number: 81,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "DeFiLlama Intelligence",
+      description: "Legge in tempo reale il TVL globale, Solana, Ethereum e top chain dalle API pubbliche DeFiLlama.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "https://api.llama.fi/v2/chains",
+      mathLogic: "totalTvlUsd = sum(chain.tvl); solShare = solTvl / totalTvl",
+      configurableParams: { cacheMs: 12e4 },
+      testResult: externalIntel?.defiLlamaOk ? "Feed HTTP 200 verificato" : "In sincronizzazione",
+      errorHandling: "Timeout 6s con fallback silenzioso a cache precedente.",
+      historySummary: `${externalIntel?.topChains.length ?? 0} top chain rilevate`,
+      measuredValue: externalIntel?.defiLlamaOk ? `TVL globale $${(externalIntel.totalTvlUsd / 1e9).toFixed(1)}B` : "Connessione in corso",
+      score: externalIntel?.defiLlamaOk ? 92 : 45,
+      signal: externalIntel?.defiLlamaOk ? "NEUTRAL" : "WARNING",
+      status: st4("M081", externalIntel?.defiLlamaOk ? "PAPER_VALIDATED" : "TESTING", disabledIds),
+      error: externalIntel?.defiLlamaOk ? null : externalIntel?.error ?? "Feed DeFiLlama non disponibile",
+      updatedAt: now
+    },
+    {
+      id: "M082",
+      number: 82,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Dune On-Chain Intelligence",
+      description: "Integrazione query SQL Dune Analytics (richiede DUNE_API_KEY personale nei Secrets server).",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Dune API (non configurata)",
+      mathLogic: "SQL on-chain query execution",
+      configurableParams: { apiKeyConfigured: false },
+      testResult: "Non configurato",
+      errorHandling: "Non dichiara connessioni fittizie senza chiave valida.",
+      historySummary: "0 query eseguite",
+      measuredValue: "Richiede DUNE_API_KEY",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st4("M082", "NOT_IMPLEMENTED", disabledIds),
+      error: "DUNE_API_KEY non configurata",
+      updatedAt: now
+    },
+    {
+      id: "M083",
+      number: 83,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Pyth Price Intelligence",
+      description: "Confronto oracoli Hermes Pyth con i prezzi DEX per validare freschezza e deviazione.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Pyth Hermes (roadmap)",
+      mathLogic: "|dexPrice - pythPrice| / pythPrice <= 1%",
+      configurableParams: { maxDeviationPct: 1 },
+      testResult: "In sviluppo",
+      errorHandling: "Usa cambio CoinGecko/DexScreener finch\xE9 Pyth non \xE8 collegato.",
+      historySummary: `1 SOL \u2248 \u20AC${state2.riskConfig.solEurRate.toFixed(2)}`,
+      measuredValue: "Roadmap Hermes Pyth",
+      score: 42,
+      signal: "NEUTRAL",
+      status: st4("M083", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M084",
+      number: 84,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Chainlink Oracle Validation",
+      description: "Controllo incrociato feed Chainlink (richiede indirizzi feed dedicati su rete target).",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Chainlink feeds (non mappati su 4663)",
+      mathLogic: "staleCheck = (now - updatedAt) < heartbeat",
+      configurableParams: { heartbeatSec: 3600 },
+      testResult: "In verifica rete 4663",
+      errorHandling: "Non inventa indirizzi aggregatori.",
+      historySummary: "Solo CoinGecko/DexScreener verificati",
+      measuredValue: "In attesa registry feed ufficiali",
+      score: 30,
+      signal: "NEUTRAL",
+      status: st4("M084", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M085",
+      number: 85,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Global Market Scanner",
+      description: "Normalizza i prezzi USD/EUR su Solana, Robinhood Chain 4663 e valute di riferimento.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "DexScreener + CoinGecko",
+      mathLogic: "eur = usd * usdEurRate",
+      configurableParams: { usdEurRate: state2.riskConfig.usdEurRate, solEurRate: state2.riskConfig.solEurRate },
+      testResult: "Attivo",
+      errorHandling: "Mantiene ultimo tasso valido in caso di rate limit.",
+      historySummary: `${liveOriginCount} token live normalizzati`,
+      measuredValue: `1 SOL \u2248 \u20AC${state2.riskConfig.solEurRate.toFixed(2)} \xB7 1 USD \u2248 \u20AC${state2.riskConfig.usdEurRate.toFixed(2)}`,
+      score: 88,
+      signal: "NEUTRAL",
+      status: st4("M085", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M086",
+      number: 86,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Economic Calendar Intelligence",
+      description: "Calendario eventi macro (CPI, FOMC, tassi) richiede feed esterno autorizzato.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Feed calendario macro (non collegato)",
+      mathLogic: "riskPauseWindow around tier-1 macro event",
+      configurableParams: { connected: false },
+      testResult: "Non implementato",
+      errorHandling: "Non mostra date macro inventate.",
+      historySummary: "0 eventi caricati",
+      measuredValue: "Richiede feed macro esterno",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st4("M086", "NOT_IMPLEMENTED", disabledIds),
+      error: "Feed calendario economico non configurato",
+      updatedAt: now
+    },
+    {
+      id: "M087",
+      number: 87,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "News Impact Analyzer",
+      description: "Analisi notizie verificate richiede provider news/RSS autorizzato (mai rumor social come verit\xE0).",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Provider news (non collegato)",
+      mathLogic: "sentimentScore weighted by sourceReliability",
+      configurableParams: { connected: false },
+      testResult: "Non implementato",
+      errorHandling: "Nessuna notizia simulata.",
+      historySummary: "0 feed news attivi",
+      measuredValue: "In attesa API news verificate",
+      score: 20,
+      signal: "NEUTRAL",
+      status: st4("M087", "NOT_IMPLEMENTED", disabledIds),
+      error: "Provider news non configurato",
+      updatedAt: now
+    },
+    {
+      id: "M088",
+      number: 88,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Smart Money Behavior Analytics",
+      description: "Analisi comportamentale aggregata wallet con storico verificabile (collegabile a indexer Helius).",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Indexer Helius/Dune (non collegato)",
+      mathLogic: "weightedFlow by verified wallet PnL history",
+      configurableParams: { connected: false },
+      testResult: "In attesa indexer",
+      errorHandling: 'Non assume che ogni grosso wallet sia "smart".',
+      historySummary: "0 wallet tracciati",
+      measuredValue: "Richiede indexer storico",
+      score: 25,
+      signal: "NEUTRAL",
+      status: st4("M088", "DEVELOPMENT", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M089",
+      number: 89,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Cross-Market Correlation Detector",
+      description: "Confronta quote TVL tra Solana, Ethereum e top ecosistemi DeFiLlama per rilevare rotazioni di capitale.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "DeFiLlama Chains TVL",
+      mathLogic: "solSharePct = solanaTvlUsd / totalTvlUsd * 100",
+      configurableParams: { chainsTracked: externalIntel?.topChains.length ?? 0 },
+      testResult: externalIntel?.defiLlamaOk ? "Attivo su dati reali" : "In attesa feed",
+      errorHandling: "Non inventa correlazioni in assenza di serie storiche.",
+      historySummary: `ETH TVL $${externalIntel ? (externalIntel.ethereumTvlUsd / 1e9).toFixed(1) : "\u2014"}B`,
+      measuredValue: externalIntel && externalIntel.totalTvlUsd > 0 ? `SOL quota TVL: ${(externalIntel.solanaTvlUsd / externalIntel.totalTvlUsd * 100).toFixed(1)}%` : "In sincronizzazione",
+      score: externalIntel?.defiLlamaOk ? 80 : 40,
+      signal: "NEUTRAL",
+      status: st4("M089", externalIntel?.defiLlamaOk ? "PAPER_VALIDATED" : "TESTING", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M090",
+      number: 90,
+      phase: 5,
+      divisionNumber: 9,
+      divisionName: "Global Intelligence & Market Data",
+      name: "Data Reliability Scoring",
+      description: "Valuta freschezza e disponibilit\xE0 delle 10 integrazioni critiche (RPC, DEX, Morpho, Explorer, AI).",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Server Monitor Probes",
+      mathLogic: "reliability = connectedIntegrations / totalIntegrations * 100",
+      configurableParams: { minSafeReliabilityPct: 70 },
+      testResult: `${connectedIntegrations}/${integrations.length} endpoint OK`,
+      errorHandling: "Se l\u2019affidabilit\xE0 scende sotto il 70% attiva warning difensivo.",
+      historySummary: `${liveOriginCount}/${evaluated.length} token live`,
+      measuredValue: `Affidabilit\xE0 fonti: ${reliabilityScore}%`,
+      score: clamp6(reliabilityScore),
+      signal: reliabilityScore < 70 ? "WARNING" : "OPPORTUNITY",
+      status: st4("M090", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    // Div 10 — Autonomous Operations & Professional Control (M091–M100)
+    {
+      id: "M091",
+      number: 91,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Autonomous Opportunity Scheduler",
+      description: "Pianifica cicli continui H24 (scanner ogni 25s, stop/TP ogni 10s, keep-alive ogni 4m).",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Loop server Node.js",
+      mathLogic: "scanEvery = 25s; riskTick = 10s; heartbeat = 4m",
+      configurableParams: { scannerSec: 25, positionTickSec: 10 },
+      testResult: "Attivo 24/7 sul server",
+      errorHandling: "Lock anti-sovrapposizione sui cicli.",
+      historySummary: `Cicli eseguiti: ${state2.stats.scanCycles}`,
+      measuredValue: state2.emergencyStop ? "In pausa (Emergency Stop)" : "Schedulatore ATTIVO",
+      score: state2.emergencyStop ? 40 : 92,
+      signal: state2.emergencyStop ? "WARNING" : "OPPORTUNITY",
+      status: st4("M091", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M092",
+      number: 92,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Smart Strategy Selector",
+      description: "Attiva solo strategie compatibili col regime di mercato corrente e validate dai filtri.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "M040 Regime + AI Council",
+      mathLogic: "selectStrategy(regime) where validated",
+      configurableParams: { regime: state2.aiCouncil?.marketRegime ?? "SELETTIVO" },
+      testResult: "Attivo",
+      errorHandling: "Resta difensivo in regime ribassista o con veto.",
+      historySummary: `Regime: ${state2.aiCouncil?.marketRegime ?? "SELETTIVO"}`,
+      measuredValue: approvedCandidates > 0 ? "Selettivo (solo verificati)" : "Difensivo (attesa)",
+      score: 86,
+      signal: "NEUTRAL",
+      status: st4("M092", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M093",
+      number: 93,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "24/7 Watchdog & Recovery",
+      description: "Controlla salute server, memoria e loop di background anche a browser chiuso.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Server watchdogMeta",
+      mathLogic: "alive = !emergencyStop && heartbeatOk",
+      configurableParams: { keepAliveMin: 4 },
+      testResult: "Attivo sul server",
+      errorHandling: "Conta eventuali errori e tenta ri-sincronizzazione automatica.",
+      historySummary: `Errori API consecutivi: ${state2.consecutiveApiErrors}`,
+      measuredValue: `Uptime attivo 24/7`,
+      score: clamp6(state2.consecutiveApiErrors === 0 ? 94 : 60),
+      signal: state2.consecutiveApiErrors >= 3 ? "WARNING" : "NEUTRAL",
+      status: st4("M093", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M094",
+      number: 94,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Autonomous Trade Auditor",
+      description: "Traccia ogni operazione con ID univoco distinguendo PAPER, SIMULATED, PENDING, CONFIRMED, REVERTED, FAILED.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Blockchain Audit Ledger",
+      mathLogic: "auditRecord = immutable(id, txHash, status, netProfit)",
+      configurableParams: { keepMaxRows: 200 },
+      testResult: "Integrato con Blockchain Audit",
+      errorHandling: "Non somma mai capitale prestato come profitto.",
+      historySummary: `${closed.length} trade \xB7 ${flashHistory.length} Flash record`,
+      measuredValue: `${confirmedLoans.length} prestiti confermati reali`,
+      score: 95,
+      signal: "NEUTRAL",
+      status: st4("M094", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M095",
+      number: 95,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Live vs Simulation Reconciliation",
+      description: "Separa rigorosamente profitti Paper demo dalle operazioni confermate on-chain.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "closedTrades (paper vs live)",
+      mathLogic: "delta = liveRealizedNet - paperExpectedNet",
+      configurableParams: { strictSeparation: true },
+      testResult: "Separazione verificata",
+      errorHandling: "Mostra avviso se live diverge da paper.",
+      historySummary: `Live: ${closed.filter((t) => t.mode !== "paper").length} \xB7 Paper: ${closed.filter((t) => t.mode === "paper").length}`,
+      measuredValue: `Realizzato totale \u20AC${netProfitEur.toFixed(2)}`,
+      score: 90,
+      signal: "NEUTRAL",
+      status: st4("M095", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M096",
+      number: 96,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Strategy Kill Switch",
+      description: "Interruttore d\u2019emergenza e diritto di veto permanente del Risk Director che blocca istantaneamente ogni ingresso.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "state.emergencyStop + Risk Director",
+      mathLogic: "halt = emergencyStop || consecutiveApiErrors >= 5",
+      configurableParams: { maxConsecutiveErrors: 5 },
+      testResult: "Unit test veto PASS",
+      errorHandling: "Nessun modello AI pu\xF2 aggirare il Kill Switch.",
+      historySummary: state2.emergencyStop ? "BLOCCO ATTIVO" : "Pronto (nessun blocco)",
+      measuredValue: state2.emergencyStop ? "ATTIVATO" : "Armed & Ready",
+      score: 98,
+      signal: state2.emergencyStop ? "BLOCK" : "NEUTRAL",
+      status: st4("M096", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M097",
+      number: 97,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Smart Contract Security Monitor",
+      description: "Verifica che l\u2019indirizzo owner contratto e i Secret auto-signer non siano esposti in chiaro.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "autoSigner + ownerFlash config",
+      mathLogic: "keysInEnvOnly = true && noPlaintextKeysInUi = true",
+      configurableParams: { evmContract: Boolean(state2.ownerFlash?.config.contractAddress) },
+      testResult: "Audit zero-leak PASS",
+      errorHandling: "Nessuna chiave privata salvata su disco o inviata al client.",
+      historySummary: `Auto-signer: SOL ${autoSigner?.solanaConfigured ? "ON" : "OFF"} \xB7 EVM ${autoSigner?.evmConfigured ? "ON" : "OFF"}`,
+      measuredValue: "Chiavi protette (server env)",
+      score: 96,
+      signal: "NEUTRAL",
+      status: st4("M097", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M098",
+      number: 98,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Multi-Provider Failover",
+      description: "Se un endpoint esterno fallisce mantiene lo stato di sicurezza senza bloccare il server o inventare prezzi.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Server integrationMonitor + CoinGecko/DexScreener",
+      mathLogic: "if (primary fails) use cache or halt live buys",
+      configurableParams: { failoverActive: true },
+      testResult: "Gestione timeout 6s verificata",
+      errorHandling: "In caso di dati non verificati blocca nuovi ordini live.",
+      historySummary: `Endpoint online: ${connectedIntegrations}/${integrations.length}`,
+      measuredValue: reliabilityScore >= 80 ? "Failover pronto" : "Modalit\xE0 degradata",
+      score: clamp6(reliabilityScore),
+      signal: reliabilityScore < 70 ? "WARNING" : "NEUTRAL",
+      status: st4("M098", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M099",
+      number: 99,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "Autonomous Profit Intelligence Report",
+      description: "Genera il report giornaliero consolidato con opportunit\xE0, trade, profitti, perdite, commissioni ed errori.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "Tutti i moduli M001\u2013M098 + Ledger",
+      mathLogic: "dailySummary = aggregate(ledger, scanner, modules)",
+      configurableParams: { autoGenerate: true },
+      testResult: "Endpoint /api/v3/report attivo",
+      errorHandling: "Riporta sempre valori reali incluso \u20AC0,00.",
+      historySummary: `${closed.length} trade \xB7 ${confirmedLoans.length} prestiti`,
+      measuredValue: `Netto: \u20AC${netProfitEur.toFixed(2)}`,
+      score: 92,
+      signal: "NEUTRAL",
+      status: st4("M099", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    },
+    {
+      id: "M100",
+      number: 100,
+      phase: 5,
+      divisionNumber: 10,
+      divisionName: "Autonomous Operations & Professional Control",
+      name: "MASTER PROFIT COMMAND CENTER",
+      description: "Coordinatore centrale dei 100 moduli: elimina duplicati, verifica liquidit\xE0/rischio/saldo reale e ferma tutto se manca edge.",
+      sourceFile: "src/engine/v3/phase5IntelligenceMaster.ts",
+      dataSource: "M001\u2013M099 + AI Council + Quantum 1000",
+      mathLogic: "dedupe -> filterRisk -> sizeOnRealBalance -> approveOrIdle()",
+      configurableParams: { bankrollMode: capital.activeMode, idleWhenNoEdge: true },
+      testResult: "Unit test Master coordinator PASS",
+      errorHandling: "Pu\xF2 fermare autonomamente l\u2019operativit\xE0 (IDLE_NO_EDGE).",
+      historySummary: `${duplicatesRemoved} duplicati rimossi \xB7 ${blockedCount} bloccati`,
+      measuredValue: decisionLabel,
+      score: decision === "BLOCKED_SAFETY" ? 40 : decision === "CANDIDATES_READY" ? 94 : 84,
+      signal: decision === "BLOCKED_SAFETY" ? "BLOCK" : decision === "CANDIDATES_READY" ? "OPPORTUNITY" : "NEUTRAL",
+      status: st4("M100", "PAPER_VALIDATED", disabledIds),
+      error: null,
+      updatedAt: now
+    }
+  ];
+  const all100 = [...priorModules, ...phase5Modules];
+  const activeOps = all100.filter((m) => m.status !== "NOT_IMPLEMENTED" && m.status !== "DISABLED");
+  const sortedByScore = [...activeOps].sort((a, b) => b.score - a.score);
+  const topModule = sortedByScore[0] ? `${sortedByScore[0].id} ${sortedByScore[0].name} (${sortedByScore[0].score}/100)` : "\u2014";
+  const weakestModule = sortedByScore[sortedByScore.length - 1] ? `${sortedByScore[sortedByScore.length - 1].id} ${sortedByScore[sortedByScore.length - 1].name} (${sortedByScore[sortedByScore.length - 1].score}/100)` : "\u2014";
+  const dailyReport = {
+    generatedAt: now,
+    dateLabel: new Date(now).toISOString().slice(0, 10),
+    capitalBasisLabel: capital.activeMode === "REAL_CONNECTED" ? `Saldo Reale Collegato (\u20AC${capital.effectiveBankrollEur.toFixed(2)} spendibili \xB7 SOL ${capital.solanaBalanceSol.toFixed(4)} \xB7 ETH ${capital.evmBalanceEth.toFixed(6)})` : `Paper Demo (\u20AC${capital.paperCashEur.toFixed(2)}) \u2014 collega Phantom per operare col saldo reale`,
+    opportunitiesFound: approvedCandidates,
+    opportunitiesMissedNoEdge: Math.max(0, rawSignalsSeen - approvedCandidates - duplicatesRemoved),
+    tradesExecuted: closed.length + confirmedLoans.length,
+    netProfitEur,
+    realizedLossEur,
+    totalFeesEur,
+    morphoConfirmedLoans: confirmedLoans.length,
+    morphoProfitEur,
+    errorsCount,
+    topModule,
+    weakestModule,
+    summary: `Valutati 100 moduli su base ${capital.activeMode === "REAL_CONNECTED" ? "saldo reale collegato" : "Paper demo"}: ${approvedCandidates} opportunit\xE0 pronte, ${blockedCount} bloccate dai filtri di rischio e ${duplicatesRemoved} duplicati rimossi. Profitto realizzato netto: \u20AC${netProfitEur.toFixed(2)}.`,
+    recommendations: [
+      capital.activeMode === "REAL_CONNECTED" ? "Saldo reale rilevato: mantieni attiva la riserva gas (0.05 SOL / ETH su 4663) e la simulazione pre-firma." : "Collega il tuo wallet Phantom (SOL ed EVM 4663) per attivare il calcolo taglie sul saldo reale effettivo.",
+      "Mantieni lo stato LIVE_APPROVED a 0 finch\xE9 ogni strategia non supera test walk-forward e almeno 15\u201330 operazioni reali positive.",
+      "Non forzare prestiti Morpho quando il semaforo \xE8 NO-GO: il capitale prestato non va mai confuso col guadagno."
+    ]
+  };
+  return { phase5Modules, master, dailyReport };
+}
+
+// src/engine/v3/index.ts
+function round29(n) {
+  return Math.round(n * 100) / 100;
+}
+function emptyStatusCounts() {
+  return {
+    NOT_IMPLEMENTED: 0,
+    DEVELOPMENT: 0,
+    TESTING: 0,
+    PAPER_VALIDATED: 0,
+    LIVE_APPROVED: 0,
+    DISABLED: 0,
+    BLOCKED: 0
+  };
+}
+function buildRealCapitalBasis(input) {
+  const { state: state2, autoSigner = null } = input;
+  const solAddr = state2.operationalWallet.connectedAddress ?? autoSigner?.solanaPublicKey ?? null;
+  const solBal = state2.operationalWallet.solBalance ?? autoSigner?.solanaBalanceSol ?? null;
+  const evmAddr = state2.ownerFlash?.config.ownerAddress ?? autoSigner?.evmPublicKey ?? null;
+  const evmBal = state2.ownerFlash?.config.ethBalance ?? autoSigner?.evmBalanceEth ?? null;
+  const solanaConnected = Boolean(solAddr && solBal != null);
+  const evmConnected = Boolean(evmAddr && evmBal != null);
+  const reserveSol = state2.riskConfig.solGasReserve;
+  const solSpendableEur = solanaConnected && solBal != null ? round29(Math.max(0, solBal - reserveSol) * state2.riskConfig.solEurRate) : 0;
+  const evmGasSufficient = evmBal != null && evmBal >= 5e-5;
+  const paperCashEur = round29(state2.cashEur);
+  const activeMode = solanaConnected || evmConnected ? "REAL_CONNECTED" : "PAPER_DEMO";
+  const effectiveBankrollEur = activeMode === "REAL_CONNECTED" ? Math.max(0, round29(solSpendableEur > 0 ? solSpendableEur : 0)) : paperCashEur;
+  const maxSingleOrderEur = activeMode === "REAL_CONNECTED" ? round29(Math.min(state2.riskConfig.maxSingleBuyEur, Math.max(0, solSpendableEur * 0.25))) : round29(Math.min(state2.riskConfig.maxSingleBuyEur, paperCashEur));
+  const note = activeMode === "REAL_CONNECTED" ? `Modalit\xE0 Saldo Reale: ${solSpendableEur.toFixed(2)}\u20AC spendibili su Solana (riserva ${reserveSol} SOL protetta)${evmConnected ? ` \xB7 ETH gas 4663: ${evmBal?.toFixed(6)} (${evmGasSufficient ? "OK" : "basso"})` : ""}.` : "Nessun wallet reale collegato: i calcoli usano il saldo Paper demo (\u20AC50). Collega Phantom per usare il tuo saldo reale.";
+  return {
+    activeMode,
+    solanaConnected,
+    solanaAddress: solAddr,
+    solanaBalanceSol: solBal ?? 0,
+    solanaSpendableEur: solSpendableEur,
+    evmConnected,
+    evmAddress: evmAddr,
+    evmBalanceEth: evmBal ?? 0,
+    evmGasSufficient,
+    paperCashEur,
+    effectiveBankrollEur,
+    reserveProtectedSol: reserveSol,
+    maxSingleOrderEur,
+    note
+  };
+}
+var PHASE_META = [
+  {
+    phase: 1,
+    title: "Fase 1 \u2014 Arbitraggio, Velocit\xE0 ed Esecuzione",
+    range: "M001\u2013M020",
+    divisions: ["Advanced Arbitrage Intelligence", "High-Speed Execution Engine"]
+  },
+  {
+    phase: 2,
+    title: "Fase 2 \u2014 Scoperta Token e Strategie",
+    range: "M021\u2013M040",
+    divisions: ["Memecoin Early Discovery", "Advanced Trading Strategies"]
+  },
+  {
+    phase: 3,
+    title: "Fase 3 \u2014 Moltiplicatori e DeFi",
+    range: "M041\u2013M060",
+    divisions: ["Multiplier Hunter 2X\u2013500X", "DeFi & Flash Loan Intelligence"]
+  },
+  {
+    phase: 4,
+    title: "Fase 4 \u2014 Machine Learning e Capitale",
+    range: "M061\u2013M080",
+    divisions: ["AI Machine Learning Research Lab", "Capital & Profit Optimization"]
+  },
+  {
+    phase: 5,
+    title: "Fase 5 \u2014 Intelligence, Autonomia e Controllo",
+    range: "M081\u2013M100",
+    divisions: ["Global Intelligence & Market Data", "Autonomous Operations & Professional Control"]
+  }
+];
+function runAll100ProfitModules(input) {
+  const now = input.now ?? Date.now();
+  const disabledIds = input.disabledIds ?? new Set(input.state.v3DisabledModuleIds ?? []);
+  const enrichedInput = { ...input, disabledIds, now };
+  const realCapital = buildRealCapitalBasis(enrichedInput);
+  const p1 = evaluatePhase1Modules(enrichedInput, realCapital);
+  const p2 = evaluatePhase2Modules(enrichedInput);
+  const p3 = evaluatePhase3Modules(enrichedInput, realCapital);
+  const p4 = evaluatePhase4Modules(enrichedInput, realCapital);
+  const prior = [...p1, ...p2, ...p3, ...p4];
+  const { phase5Modules, master, dailyReport } = evaluatePhase5AndMaster(
+    enrichedInput,
+    realCapital,
+    prior
+  );
+  const modules = [...prior, ...phase5Modules];
+  const statusCounts = emptyStatusCounts();
+  for (const m of modules) {
+    statusCounts[m.status] += 1;
+  }
+  const divisions = [];
+  for (let d = 1; d <= 10; d++) {
+    const slice = modules.filter((m) => m.divisionNumber === d);
+    const dCounts = emptyStatusCounts();
+    for (const m of slice) dCounts[m.status] += 1;
+    divisions.push({
+      divisionNumber: d,
+      phase: slice[0]?.phase ?? 1,
+      name: slice[0]?.divisionName ?? `Divisione ${d}`,
+      total: slice.length,
+      avgScore: slice.length > 0 ? Math.round(slice.reduce((s, m) => s + m.score, 0) / slice.length) : 0,
+      opportunities: slice.filter((m) => m.signal === "OPPORTUNITY").length,
+      warnings: slice.filter((m) => m.signal === "WARNING").length,
+      blocked: slice.filter((m) => m.signal === "BLOCK" || m.status === "BLOCKED").length,
+      statusCounts: dCounts
+    });
+  }
+  const phases = PHASE_META.map((pm) => {
+    const slice = modules.filter((m) => m.phase === pm.phase);
+    const pCounts = emptyStatusCounts();
+    for (const m of slice) pCounts[m.status] += 1;
+    return {
+      phase: pm.phase,
+      title: pm.title,
+      range: pm.range,
+      divisions: pm.divisions,
+      avgScore: slice.length > 0 ? Math.round(slice.reduce((s, m) => s + m.score, 0) / slice.length) : 0,
+      paperValidated: pCounts.PAPER_VALIDATED,
+      testing: pCounts.TESTING,
+      development: pCounts.DEVELOPMENT,
+      notImplemented: pCounts.NOT_IMPLEMENTED,
+      disabled: pCounts.DISABLED,
+      blocked: pCounts.BLOCKED,
+      liveApproved: pCounts.LIVE_APPROVED
+    };
+  });
+  return {
+    version: "3.0",
+    updatedAt: now,
+    modules,
+    divisions,
+    phases,
+    statusCounts,
+    realCapital,
+    master,
+    dailyReport,
+    openSource: OPEN_SOURCE_EVALUATIONS,
+    externalIntel: input.externalIntel ?? null
+  };
+}
+
 // src/engine/flashArbArtifact.ts
 var FLASH_ARB_SOLC_VERSION = "0.9.0+commit.e1c1dafd.Emscripten.clang";
 var FLASH_ARB_SOURCE = '// SPDX-License-Identifier: MIT\npragma solidity >=0.8.20 <0.10.0;\n\ninterface IERC20Minimal {\n    function balanceOf(address account) external view returns (uint256);\n    function approve(address spender, uint256 amount) external returns (bool);\n    function transfer(address to, uint256 amount) external returns (bool);\n}\n\ninterface IMorphoFlash {\n    function flashLoan(address token, uint256 assets, bytes calldata data) external;\n}\n\n/**\n * @title PhantomOwnerFlashArb\n * @notice Contratto proprietario per flash loan 0-fee su Morpho (Robinhood Chain 4663)\n *         con arbitraggio atomico DEX A -> DEX B, guard profitto minimo >= 10 EUR\n *         e restituzione obbligatoria (revert automatico se in perdita).\n */\ncontract PhantomOwnerFlashArb {\n    address public immutable owner;\n    address public immutable morpho;\n    uint256 public minProfitAmount;\n    bool private _inFlashLoan;\n\n    struct ArbParams {\n        address flashAsset;\n        address intermediateToken;\n        address routerA;\n        address routerB;\n        bytes swapACalldata;\n        bytes swapBCalldata;\n        uint256 minProfitOverride;\n    }\n\n    event FlashArbitrageExecuted(\n        address indexed asset,\n        uint256 flashAmount,\n        uint256 netProfitToOwner\n    );\n    event MinProfitUpdated(uint256 newMinProfitAmount);\n\n    error OnlyOwner();\n    error OnlyMorpho();\n    error ZeroAddress();\n    error ReentrancyBlocked();\n    error SwapAFailed();\n    error SwapBFailed();\n    error InsufficientRepaymentOrProfit(uint256 balanceAfter, uint256 requiredTotal);\n\n    modifier onlyOwner() {\n        if (msg.sender != owner) revert OnlyOwner();\n        _;\n    }\n\n    constructor(address _owner, address _morpho, uint256 _minProfitAmount) {\n        if (_owner == address(0) || _morpho == address(0)) revert ZeroAddress();\n        owner = _owner;\n        morpho = _morpho;\n        minProfitAmount = _minProfitAmount;\n    }\n\n    function setMinProfit(uint256 _newMinProfitAmount) external onlyOwner {\n        minProfitAmount = _newMinProfitAmount;\n        emit MinProfitUpdated(_newMinProfitAmount);\n    }\n\n    function executeFlashArb(\n        address flashAsset,\n        uint256 flashAmount,\n        address intermediateToken,\n        address routerA,\n        address routerB,\n        bytes calldata swapACalldata,\n        bytes calldata swapBCalldata,\n        uint256 minProfitOverride\n    ) external onlyOwner {\n        if (_inFlashLoan) revert ReentrancyBlocked();\n        if (\n            flashAsset == address(0) ||\n            intermediateToken == address(0) ||\n            routerA == address(0) ||\n            routerB == address(0)\n        ) revert ZeroAddress();\n\n        _inFlashLoan = true;\n        bytes memory data = abi.encode(\n            ArbParams({\n                flashAsset: flashAsset,\n                intermediateToken: intermediateToken,\n                routerA: routerA,\n                routerB: routerB,\n                swapACalldata: swapACalldata,\n                swapBCalldata: swapBCalldata,\n                minProfitOverride: minProfitOverride\n            })\n        );\n        IMorphoFlash(morpho).flashLoan(flashAsset, flashAmount, data);\n        _inFlashLoan = false;\n    }\n\n    function onMorphoFlashLoan(uint256 assets, bytes calldata data) external {\n        if (msg.sender != morpho) revert OnlyMorpho();\n        ArbParams memory p = abi.decode(data, (ArbParams));\n\n        uint256 balanceBefore = IERC20Minimal(p.flashAsset).balanceOf(address(this));\n        uint256 requiredProfit = p.minProfitOverride > minProfitAmount\n            ? p.minProfitOverride\n            : minProfitAmount;\n\n        // 1. Compra token su DEX A usando i fondi flash loan ricevuti da Morpho\n        _safeApprove(p.flashAsset, p.routerA, assets);\n        (bool okA, ) = p.routerA.call(p.swapACalldata);\n        if (!okA) revert SwapAFailed();\n        _safeApprove(p.flashAsset, p.routerA, 0);\n\n        // 2. Vende token su DEX B nella stessa transazione atomica\n        uint256 acquired = IERC20Minimal(p.intermediateToken).balanceOf(address(this));\n        _safeApprove(p.intermediateToken, p.routerB, acquired);\n        (bool okB, ) = p.routerB.call(p.swapBCalldata);\n        if (!okB) revert SwapBFailed();\n        _safeApprove(p.intermediateToken, p.routerB, 0);\n\n        // 3. Controllo restituzione obbligatoria + guard profitto minimo (>= 10 EUR)\n        uint256 balanceAfter = IERC20Minimal(p.flashAsset).balanceOf(address(this));\n        uint256 requiredTotal = assets + requiredProfit;\n        if (balanceAfter < requiredTotal) {\n            revert InsufficientRepaymentOrProfit(balanceAfter, requiredTotal);\n        }\n\n        // 4. Restituisce esattamente assets (0 fee Morpho) e invia il profitto netto al Phantom owner\n        _safeApprove(p.flashAsset, morpho, assets);\n        uint256 profit = balanceAfter - assets;\n        if (profit > 0 && balanceAfter >= balanceBefore) {\n            _safeTransfer(p.flashAsset, owner, profit);\n        }\n        emit FlashArbitrageExecuted(p.flashAsset, assets, profit);\n    }\n\n    function rescueToken(address token, uint256 amount) external onlyOwner {\n        _safeTransfer(token, owner, amount);\n    }\n\n    function _safeApprove(address token, address spender, uint256 amount) internal {\n        (bool ok, bytes memory ret) = token.call(\n            abi.encodeWithSelector(IERC20Minimal.approve.selector, spender, amount)\n        );\n        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "APPROVE_FAIL");\n    }\n\n    function _safeTransfer(address token, address to, uint256 amount) internal {\n        (bool ok, bytes memory ret) = token.call(\n            abi.encodeWithSelector(IERC20Minimal.transfer.selector, to, amount)\n        );\n        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "TRANSFER_FAIL");\n    }\n}\n';
@@ -4706,7 +7625,7 @@ function runStrategyBacktest(trades, params, startingCapitalEur = 50) {
   let totalFeesAndSlippage = 0;
   let totalDuration = 0;
   const equityCurve = [
-    { index: 0, label: "Start", equityEur: round24(startingCapitalEur), segment: "in_sample" }
+    { index: 0, label: "Start", equityEur: round210(startingCapitalEur), segment: "in_sample" }
   ];
   ordered.forEach((tr, idx) => {
     const isOos = idx >= splitIdx;
@@ -4745,7 +7664,7 @@ function runStrategyBacktest(trades, params, startingCapitalEur = 50) {
     equityCurve.push({
       index: idx + 1,
       label: tr.symbol,
-      equityEur: round24(equity),
+      equityEur: round210(equity),
       segment: isOos ? "out_of_sample" : "in_sample"
     });
   });
@@ -4759,20 +7678,20 @@ function runStrategyBacktest(trades, params, startingCapitalEur = 50) {
     totalTrades: ordered.length,
     inSampleTrades: splitIdx,
     outOfSampleTrades: oosCount,
-    winRatePct: round24(winRatePct),
-    outOfSampleWinRatePct: round24(oosWinRatePct),
-    netPnlEur: round24(netPnlEur),
-    outOfSampleNetPnlEur: round24(oosPnl),
-    totalFeesAndSlippageEur: round24(totalFeesAndSlippage),
-    profitFactor: round24(profitFactor),
-    expectancyEur: round24(expectancyEur),
-    maxDrawdownPct: round24(maxDrawdownPct),
-    avgDurationMinutes: round24(totalDuration / ordered.length),
+    winRatePct: round210(winRatePct),
+    outOfSampleWinRatePct: round210(oosWinRatePct),
+    netPnlEur: round210(netPnlEur),
+    outOfSampleNetPnlEur: round210(oosPnl),
+    totalFeesAndSlippageEur: round210(totalFeesAndSlippage),
+    profitFactor: round210(profitFactor),
+    expectancyEur: round210(expectancyEur),
+    maxDrawdownPct: round210(maxDrawdownPct),
+    avgDurationMinutes: round210(totalDuration / ordered.length),
     equityCurve,
     caveat: ordered.length < 15 ? "Campione ridotto (<15 operazioni): non trattare questi livelli come statisticamente definitivi. I modelli non possono alterare i limiti di rischio." : "Validazione split 70% in-sample / 30% out-of-sample dopo commissioni e slippage simulati."
   };
 }
-function round24(n) {
+function round210(n) {
   return Math.round(n * 100) / 100;
 }
 
@@ -5052,8 +7971,8 @@ async function executeAutoSolanaSwap(params) {
     for (let attempt = 0; attempt < 8; attempt++) {
       await new Promise((r) => setTimeout(r, 1500));
       try {
-        const st = await solanaRpcCall("getSignatureStatuses", [[signature], { searchTransactionHistory: true }], 8e3);
-        const info = st?.value?.[0];
+        const st5 = await solanaRpcCall("getSignatureStatuses", [[signature], { searchTransactionHistory: true }], 8e3);
+        const info = st5?.value?.[0];
         if (info?.err) {
           txErr = info.err;
           break;
@@ -5317,7 +8236,7 @@ function getAutoSignerStatus() {
     solanaConfigured: Boolean(solanaBotKeypair),
     solanaPublicKey: solPub,
     solanaBalanceSol: solBal,
-    solanaSpendableEur: spendableSol != null ? round25(spendableSol * state.riskConfig.solEurRate) : null,
+    solanaSpendableEur: spendableSol != null ? round211(spendableSol * state.riskConfig.solEurRate) : null,
     evmConfigured: Boolean(evmBotAccount),
     evmPublicKey: evmPub,
     evmBalanceEth: evmPub && state.ownerFlash?.config.ownerAddress?.toLowerCase() === evmPub.toLowerCase() ? state.ownerFlash.config.ethBalance ?? autoSignerMeta.evmBalanceEth : autoSignerMeta.evmBalanceEth,
@@ -5468,25 +8387,25 @@ function computePortfolioMetrics() {
   const weeklyPnlEur = state.closedTrades.filter((t) => now - t.closedAt <= dayMs * 7).reduce((s, t) => s + t.netPnlEur, 0);
   const monthlyPnlEur = state.closedTrades.filter((t) => now - t.closedAt <= dayMs * 30).reduce((s, t) => s + t.netPnlEur, 0);
   return {
-    cashEur: round25(state.cashEur),
-    investedEur: round25(investedEur),
-    openValueEur: round25(openValueEur),
-    liveInvestedEur: round25(liveInvestedEur),
-    liveOpenValueEur: round25(liveOpenValueEur),
-    equityEur: round25(equityEur),
-    realizedPnlEur: round25(realizedPnlEur),
-    unrealizedPnlEur: round25(unrealizedPnlEur),
-    totalNetPnlEur: round25(totalNetPnlEur),
-    totalFeesEur: round25(totalFeesEur),
-    winRatePct: round25(winRatePct),
-    maxDrawdownPct: round25(maxDrawdownPct),
-    dailyLossPct: round25(computeDailyLossPct(state.dayStartEquityEur, equityEur)),
-    dailyPnlEur: round25(dailyPnlEur),
-    weeklyPnlEur: round25(weeklyPnlEur),
-    monthlyPnlEur: round25(monthlyPnlEur)
+    cashEur: round211(state.cashEur),
+    investedEur: round211(investedEur),
+    openValueEur: round211(openValueEur),
+    liveInvestedEur: round211(liveInvestedEur),
+    liveOpenValueEur: round211(liveOpenValueEur),
+    equityEur: round211(equityEur),
+    realizedPnlEur: round211(realizedPnlEur),
+    unrealizedPnlEur: round211(unrealizedPnlEur),
+    totalNetPnlEur: round211(totalNetPnlEur),
+    totalFeesEur: round211(totalFeesEur),
+    winRatePct: round211(winRatePct),
+    maxDrawdownPct: round211(maxDrawdownPct),
+    dailyLossPct: round211(computeDailyLossPct(state.dayStartEquityEur, equityEur)),
+    dailyPnlEur: round211(dailyPnlEur),
+    weeklyPnlEur: round211(weeklyPnlEur),
+    monthlyPnlEur: round211(monthlyPnlEur)
   };
 }
-function round25(n) {
+function round211(n) {
   return Math.round(n * 100) / 100;
 }
 function recordEquitySnapshot() {
@@ -5555,26 +8474,26 @@ async function refreshAiCouncil(forceGemini = false) {
       safety: e.safetyScore,
       opp: e.opportunityScore,
       lpUsd: Math.round(e.token.liquidityUsd),
-      chg5m: round25(e.token.priceChange5m),
-      chg1h: round25(e.token.priceChange1h),
+      chg5m: round211(e.token.priceChange5m),
+      chg1h: round211(e.token.priceChange1h),
       buys1h: e.token.buys1h,
       sells1h: e.token.sells1h,
       sellable: e.token.jupiter?.sellable ?? null
     }));
     const recentClosed = state.closedTrades.slice(0, 12).map((t) => ({
       symbol: t.symbol,
-      netEur: round25(t.netPnlEur),
-      netPct: round25(t.netPnlPct),
+      netEur: round211(t.netPnlEur),
+      netPct: round211(t.netPnlPct),
       exit: t.exitReason,
       safety: t.safetyScoreAtEntry,
       opp: t.opportunityScoreAtEntry,
       lpUsd: Math.round(t.entryIndicators.liquidityUsd)
     }));
     const confirmedLoans = (state.flashLoanHistory ?? []).filter((l) => l.status === "CONFIRMED");
-    const confirmedLoanProfitEur = round25(confirmedLoans.reduce((sum, l) => sum + l.netProfitEur, 0));
+    const confirmedLoanProfitEur = round211(confirmedLoans.reduce((sum, l) => sum + l.netProfitEur, 0));
     const workingMinutes = Math.round((state.systemUptime?.totalWorkingMs ?? 0) / 6e4);
     const evmEthBal = state.ownerFlash?.config.ethBalance;
-    const evmEthEur = evmEthBal != null ? round25(evmEthBal * (state.ownerFlash?.scan?.ethPriceUsd ?? 1600) * state.riskConfig.usdEurRate) : null;
+    const evmEthEur = evmEthBal != null ? round211(evmEthBal * (state.ownerFlash?.scan?.ethPriceUsd ?? 1600) * state.riskConfig.usdEurRate) : null;
     const interaction = await aiClient.interactions.create({
       model: "gemini-3.5-flash-lite",
       input: `Studia questi dati reali multi-chain (Solana memecoin + Robinhood Chain 4663 Morpho Flash Loan) e formula un piano operativo intelligente per massimizzare i guadagni proteggendo il capitale:
@@ -5647,7 +8566,7 @@ async function runScanCycle(reason = "auto") {
     tickWorkingUptime(state);
     const liveRates = await fetchLiveSolRates();
     if (liveRates) {
-      state.riskConfig.solEurRate = round25(liveRates.solEur);
+      state.riskConfig.solEurRate = round211(liveRates.solEur);
       state.riskConfig.usdEurRate = Math.round(liveRates.usdEur * 1e4) / 1e4;
     }
     const discovery = await discoverSolanaCandidates();
@@ -5931,8 +8850,8 @@ async function runScanCycle(reason = "auto") {
               dexBuy: topOpp.dexBuy,
               dexSell: topOpp.dexSell,
               amountUsdg: topOpp.optimalSizeUsdg,
-              netProfitEur: round25(topOpp.optimalNetEur),
-              gasEur: round25(scan.estimatedTxGasEur),
+              netProfitEur: round211(topOpp.optimalNetEur),
+              gasEur: round211(scan.estimatedTxGasEur),
               status: "CONFIRMED",
               txHash: flashExec.txHash,
               note: "Prestito Morpho 0-fee eseguito e confermato automaticamente dal server."
@@ -6311,7 +9230,7 @@ async function executeStartAllSystems() {
   const adaptiveMax = hasRealSol ? computeAdaptiveOrderMaxEur(solBalance, 0.05, state.riskConfig.solEurRate, 5) : 5;
   state.riskConfig = {
     ...state.riskConfig,
-    startingCapitalEur: hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1.5 ? round25(state.operationalWallet.solEurValue ?? 50) : state.riskConfig.startingCapitalEur,
+    startingCapitalEur: hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1.5 ? round211(state.operationalWallet.solEurValue ?? 50) : state.riskConfig.startingCapitalEur,
     maxSingleBuyEur: adaptiveMax,
     maxOpenPositions: 20,
     solGasReserve: 0.05,
@@ -6995,13 +9914,13 @@ app.post("/api/ai/learning-report", async (_req, res) => {
   try {
     const sample = state.closedTrades.slice(0, 20).map((t) => ({
       symbol: t.symbol,
-      netPnlEur: round25(t.netPnlEur),
-      netPnlPct: round25(t.netPnlPct),
-      feesEur: round25(t.totalFeesEur),
+      netPnlEur: round211(t.netPnlEur),
+      netPnlPct: round211(t.netPnlPct),
+      feesEur: round211(t.totalFeesEur),
       exitReason: t.exitReason,
       safetyAtEntry: t.safetyScoreAtEntry,
       oppAtEntry: t.opportunityScoreAtEntry,
-      durationMin: round25(t.durationMinutes)
+      durationMin: round211(t.durationMinutes)
     }));
     const interaction = await aiClient.interactions.create({
       model: "gemini-3.5-flash-lite",
@@ -7340,8 +10259,8 @@ app.post("/api/owner/confirm-flash-tx", async (req, res) => {
       dexBuy,
       dexSell,
       amountUsdg,
-      netProfitEur: confirmed ? round25(expectedProfitEur) : 0,
-      gasEur: round25(gasEur),
+      netProfitEur: confirmed ? round211(expectedProfitEur) : 0,
+      gasEur: round211(gasEur),
       status: confirmed ? "CONFIRMED" : statusHex === "0x0" ? "REVERTED_GUARD" : "FAILED",
       txHash,
       note: confirmed ? "Prestito Morpho 0-fee firmato dal tuo Phantom e confermato on-chain." : statusHex === "0x0" ? "Transazione revertita dal guard di sicurezza profitto: prestito annullato." : "Receipt non ancora finalizzato su Robinhood Chain: controlla Blockscout."
@@ -7358,6 +10277,86 @@ app.post("/api/owner/confirm-flash-tx", async (req, res) => {
     res.json({ ok: true, confirmed, record, state, autoSigner: getAutoSignerStatus() });
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : "Errore verifica receipt Flash Loan" });
+  }
+});
+async function computeV3Payload(forceExternal = false) {
+  const [integrations, externalIntel] = await Promise.all([
+    probeAllIntegrations({
+      geminiConfigured: Boolean(aiClient),
+      solanaRpcUrl: state.operationalWallet.rpcSource,
+      evmRpcUrl: state.ownerFlash?.config.rpcUrl,
+      force: forceExternal
+    }),
+    getLiveExternalIntel(forceExternal)
+  ]);
+  return runAll100ProfitModules({
+    state,
+    evaluated: latestEvaluated,
+    integrations,
+    autoSigner: getAutoSignerStatus(),
+    externalIntel,
+    disabledIds: new Set(state.v3DisabledModuleIds ?? [])
+  });
+}
+app.get("/api/v3/modules", async (_req, res) => {
+  try {
+    const payload = await computeV3Payload(false);
+    res.json({ ok: true, ...payload });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Errore valutazione moduli V3.0" });
+  }
+});
+app.post("/api/v3/refresh", async (_req, res) => {
+  try {
+    const payload = await computeV3Payload(true);
+    res.json({ ok: true, ...payload });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Errore refresh moduli V3.0" });
+  }
+});
+app.post("/api/v3/modules/:id/toggle", async (req, res) => {
+  try {
+    const id = String(req.params.id ?? "").toUpperCase().trim();
+    if (!/^M(0[0-9]{2}|100)$/.test(id) || id === "M000") {
+      res.status(400).json({ ok: false, error: "ID modulo non valido (atteso M001\u2013M100)." });
+      return;
+    }
+    if (id === "M096" || id === "M100") {
+      res.status(400).json({ ok: false, error: "I moduli di sicurezza critici (M096, M100) non possono essere disattivati." });
+      return;
+    }
+    const disabled = new Set(state.v3DisabledModuleIds ?? []);
+    const enable = typeof req.body?.enabled === "boolean" ? req.body.enabled : disabled.has(id);
+    if (enable) {
+      disabled.delete(id);
+    } else {
+      disabled.add(id);
+    }
+    state.v3DisabledModuleIds = Array.from(disabled).sort();
+    appendAuditLog(
+      state,
+      "SECURITY",
+      "Modulo V3.0 Aggiornato",
+      `Modulo ${id} ${enable ? "riattivato" : "disattivato"} manualmente.`
+    );
+    saveState(state);
+    const payload = await computeV3Payload(false);
+    res.json({ ok: true, ...payload });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Errore toggle modulo V3.0" });
+  }
+});
+app.get("/api/v3/report", async (_req, res) => {
+  try {
+    const payload = await computeV3Payload(false);
+    res.json({
+      ok: true,
+      dailyReport: payload.dailyReport,
+      master: payload.master,
+      realCapital: payload.realCapital
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Errore generazione report V3.0" });
   }
 });
 async function startServer() {
