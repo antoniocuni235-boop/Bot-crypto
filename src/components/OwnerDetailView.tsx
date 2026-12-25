@@ -11,19 +11,22 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react';
-import { PersistedSystemState } from '../engine/types';
+import { AutoSignerStatus, PersistedSystemState } from '../engine/types';
 import { DEFAULT_OWNER_EVM_CONFIG } from '../engine/flashArb';
 import { fmtAddr, fmtAgo, fmtEur, fmtUsdCompact } from '../utils/format';
 
 interface OwnerDetailViewProps {
   state: PersistedSystemState;
+  autoSigner: AutoSignerStatus | null;
   onConnectEvmPhantom: () => void;
   onVerifyOwnerState: (payload: {
     ownerAddress: string | null;
     contractAddress: string | null;
     minProfitEur: number;
+    autoSignEnabled?: boolean;
   }) => void;
   onDeployContract: (ownerAddress: string, minProfitEur: number) => void;
+  onAutoDeployContract: () => void;
   onScanRobinhood: () => void;
   onExecuteFlashLoan: (opportunityId?: string) => void;
   busyAction: string | null;
@@ -31,9 +34,11 @@ interface OwnerDetailViewProps {
 
 export function OwnerDetailView({
   state,
+  autoSigner,
   onConnectEvmPhantom,
   onVerifyOwnerState,
   onDeployContract,
+  onAutoDeployContract,
   onScanRobinhood,
   onExecuteFlashLoan,
   busyAction,
@@ -145,6 +150,79 @@ export function OwnerDetailView({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'owner_scan' ? 'animate-spin' : ''}`} />
             {busyAction === 'owner_scan' ? 'Scansione pool…' : 'Scansiona pool Robinhood'}
+          </button>
+        </div>
+      </section>
+
+      {/* Unattended Auto-Signing Status Card (Server Secret Only - Zero Key Inputs) */}
+      <section className="panel-surface rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="space-y-1 max-w-3xl text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-display text-sm font-semibold text-[#F2F4F7]">
+              Firma Automatica Bot (senza popup Phantom)
+            </h3>
+            <span
+              className={`font-mono text-[11px] font-semibold ${
+                autoSigner?.evmConfigured && cfg.autoSignEnabled !== false
+                  ? 'text-[#10B981]'
+                  : 'text-[#F59E0B]'
+              }`}
+            >
+              {autoSigner?.evmConfigured
+                ? cfg.autoSignEnabled !== false
+                  ? 'ATTIVA H24'
+                  : 'IN PAUSA'
+                : 'RICHIEDE SECRET SERVER'}
+            </span>
+          </div>
+          {autoSigner?.evmConfigured && autoSigner.evmPublicKey ? (
+            <p className="text-[#D1D5DB] leading-relaxed">
+              Wallet bot EVM attivo sul server: <code className="text-[#E8CA64]">{fmtAddr(autoSigner.evmPublicKey, 6, 4)}</code> · Gas:{' '}
+              <strong>{autoSigner.evmBalanceEth != null ? `${autoSigner.evmBalanceEth.toFixed(6)} ETH` : 'verifica…'}</strong> · Owner contratto:{' '}
+              <strong className={autoSigner.evmMatchesContractOwner ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
+                {autoSigner.evmMatchesContractOwner ? 'CORRISPONDE' : cfg.contractAddress ? 'Owner diverso / verifica' : 'Da deployare'}
+              </strong>
+              {autoSigner.lastAutoFlashTxHash && ` · Ultima tx: ${fmtAddr(autoSigner.lastAutoFlashTxHash, 6, 4)}`}
+            </p>
+          ) : (
+            <p className="text-[#9BA3B0] leading-relaxed">
+              Per far firmare al bot automaticamente quando trova un <strong className="text-[#F2F4F7]">GO ≥ €{cfg.minProfitEur}</strong> (e pre-simulare senza perdere ETH se fallisce), crea un piccolo wallet operativo separato e aggiungi la variabile ambiente <code className="text-[#E8CA64]">EVM_BOT_PRIVATE_KEY</code> su Render / Secrets. Nessuna chiave viene mai chiesta o salvata nel sito.
+            </p>
+          )}
+          {autoSigner?.lastAutoFlashError && (
+            <p className="text-[11px] text-[#F59E0B]">Ultimo controllo auto-firma: {autoSigner.lastAutoFlashError}</p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {autoSigner?.evmConfigured && !cfg.contractAddress && (
+            <button
+              type="button"
+              onClick={onAutoDeployContract}
+              disabled={busyAction === 'owner_auto_deploy'}
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              {busyAction === 'owner_auto_deploy' ? 'Auto-Deploy…' : 'Auto-Deploy Contratto (Bot)'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              onVerifyOwnerState({
+                ownerAddress: effectiveOwner || null,
+                contractAddress: effectiveContract || null,
+                minProfitEur: Number(minProfitInput) || 10,
+                autoSignEnabled: cfg.autoSignEnabled === false,
+              })
+            }
+            disabled={busyAction === 'owner_verify'}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap disabled:opacity-50 ${
+              cfg.autoSignEnabled !== false
+                ? 'border-[#10B981]/40 bg-[#10B981]/10 text-[#10B981]'
+                : 'border-white/[0.14] bg-[#13171F] text-[#9BA3B0]'
+            }`}
+          >
+            Auto-Firma GO: {cfg.autoSignEnabled !== false ? 'ON' : 'OFF'}
           </button>
         </div>
       </section>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, LogOut, RefreshCw, Search, ShieldCheck, Smartphone, Wallet } from 'lucide-react';
-import { PersistedSystemState } from '../engine/types';
+import { AutoSignerStatus, PersistedSystemState } from '../engine/types';
 import {
   buildPhantomBrowseDeepLink,
   getPhantomProvider,
@@ -12,6 +12,7 @@ import { fmtAddr, fmtAgo, fmtDateTime, fmtEur } from '../utils/format';
 
 interface WalletViewProps {
   state: PersistedSystemState;
+  autoSigner: AutoSignerStatus | null;
   onConnectPhantom: (role: 'operational' | 'main_readonly') => void;
   onWatchPublicAddress: (address: string) => void;
   onSyncWallet: () => void;
@@ -22,6 +23,7 @@ interface WalletViewProps {
 
 export function WalletView({
   state,
+  autoSigner,
   onConnectPhantom,
   onWatchPublicAddress,
   onSyncWallet,
@@ -148,6 +150,37 @@ export function WalletView({
           {walletError || wallet.syncError}
         </div>
       )}
+
+      {/* Server-Side Solana Unattended Auto-Signer Card */}
+      <section className="panel-surface rounded-xl p-4 space-y-1.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-sm font-semibold text-[#F2F4F7]">
+            Firma Automatica Bot Solana 24/7 (Jupiter)
+          </h3>
+          <span
+            className={`font-mono text-[11px] font-semibold ${
+              autoSigner?.solanaConfigured && autoSigner.autoSignEnabled ? 'text-[#10B981]' : 'text-[#F59E0B]'
+            }`}
+          >
+            {autoSigner?.solanaConfigured ? 'FIRMA AUTOMATICA ATTIVA' : 'RICHIEDE SECRET SERVER'}
+          </span>
+        </div>
+        {autoSigner?.solanaConfigured && autoSigner.solanaPublicKey ? (
+          <p className="text-[#D1D5DB] leading-relaxed">
+            Wallet operativo bot: <code className="text-[#E8CA64]">{fmtAddr(autoSigner.solanaPublicKey, 6, 6)}</code> · Saldo:{' '}
+            <strong>{autoSigner.solanaBalanceSol != null ? `${autoSigner.solanaBalanceSol.toFixed(4)} SOL` : 'lettura…'}</strong>{' '}
+            {autoSigner.solanaSpendableEur != null ? `(spendibili €${autoSigner.solanaSpendableEur.toFixed(2)})` : ''}
+            {autoSigner.lastAutoSolTxHash ? ` · Ultima auto-tx: ${fmtAddr(autoSigner.lastAutoSolTxHash, 6, 4)}` : ''}
+          </p>
+        ) : (
+          <p className="text-[#9BA3B0] leading-relaxed">
+            L’estensione Phantom del browser per sicurezza richiede il tuo clic su ogni operazione. Per far comprare e vendere il bot <strong className="text-[#F2F4F7]">totalmente da solo H24</strong>, crea un piccolo wallet operativo con il budget che vuoi rischiare e imposta la variabile server <code className="text-[#E8CA64]">SOLANA_BOT_PRIVATE_KEY</code> nelle impostazioni Render / Secrets. Nessuna chiave privata va mai inserita nel sito.
+          </p>
+        )}
+        {autoSigner?.lastAutoSolError && (
+          <p className="text-[11px] text-[#F59E0B]">Nota ultima auto-firma SOL: {autoSigner.lastAutoSolError}</p>
+        )}
+      </section>
 
       {/* Android / Mobile Browser Deep-Link Helper */}
       <section className="panel-surface rounded-xl p-5 flex flex-col gap-4">
@@ -336,7 +369,7 @@ export function WalletView({
       <div className="flex items-start gap-2.5 text-xs text-[#7B8494] px-1">
         <ShieldCheck className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
         <p>
-          Il sistema non include funzioni di prelievo verso indirizzi esterni. Ogni swap live generato da Jupiter richiede sempre la conferma manuale nell’interfaccia di Phantom Wallet. Documentazione ufficiale: <a href="https://docs.phantom.com/" target="_blank" rel="noreferrer" className="text-[#E8CA64] hover:underline">docs.phantom.com</a>.
+          Il sistema non include funzioni di prelievo verso indirizzi esterni. Tramite estensione browser Phantom ogni swap richiede conferma manuale; con un wallet bot separato impostato nei secret del server (<code className="text-[#E8CA64]">SOLANA_BOT_PRIVATE_KEY</code>) il bot firma automaticamente entro i limiti di rischio configurati. Documentazione: <a href="https://docs.phantom.com/" target="_blank" rel="noreferrer" className="text-[#E8CA64] hover:underline">docs.phantom.com</a>.
         </p>
       </div>
     </div>

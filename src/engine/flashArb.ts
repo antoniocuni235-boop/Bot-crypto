@@ -25,6 +25,7 @@ export const DEFAULT_OWNER_EVM_CONFIG: OwnerEvmConfig = {
   ethBalance: null,
   minProfitEur: 10,
   autoMonitorEnabled: true,
+  autoSignEnabled: true,
   lastCheckedAt: null,
   checkError: null,
 };

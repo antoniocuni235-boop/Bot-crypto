@@ -21,6 +21,15 @@ import { FLASH_ARB_BYTECODE } from './flashArbArtifact';
 import { evaluateAutoSellSignal, executePaperSell, openPaperPosition, refreshPositionMarket } from './positions';
 import { runStrategyBacktest } from './backtest';
 import { TokenCandidate } from './types';
+import bs58 from 'bs58';
+import { Keypair, SystemProgram, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+import { generatePrivateKey } from 'viem/accounts';
+import {
+  parseEvmBotAccount,
+  parseSolanaBotKeypair,
+  shouldAutoExecuteFlashLoan,
+  signJupiterBase64Transaction,
+} from '../server/autoSigner';
 
 function makeHealthyToken(): TokenCandidate {
   return {
@@ -498,3 +507,126 @@ test('Morpho 0-fee flash-loan optimizer rejects 10M on small Robinhood pools, pi
   // Head offset for swapACalldata must be 0x100 (256 bytes = 8 slots)
   assert.equal(flashExecCall.slice(10 + 5 * 64, 10 + 6 * 64), '0'.repeat(61) + '100');
 });
+
+test('server auto-signer parses ephemeral bot keys safely, signs Solana VersionedTransaction, and enforces Morpho Flash safety gates', async () => {
+  // 1. Ephemeral Solana Keypair parsing (both Base58 and JSON array) + VersionedTransaction signing
+  const ephemeralSol = await Keypair.generate();
+  const base58Secret = bs58.encode(ephemeralSol.secretKey);
+  const jsonSecret = JSON.stringify(Array.from(ephemeralSol.secretKey));
+
+  const parsedB58 = await parseSolanaBotKeypair(base58Secret);
+  const parsedJson = await parseSolanaBotKeypair(jsonSecret);
+  assert.ok(parsedB58 && parsedJson);
+  assert.equal(parsedB58.publicKey.toBase58(), ephemeralSol.publicKey.toBase58());
+  assert.equal(parsedJson.publicKey.toBase58(), ephemeralSol.publicKey.toBase58());
+  assert.equal(await parseSolanaBotKeypair('not-a-valid-key'), null);
+
+  const msg = new TransactionMessage({
+    payerKey: ephemeralSol.publicKey,
+    recentBlockhash: '11111111111111111111111111111111' as never,
+    instructions: [
+      SystemProgram.transfer({
+        fromPubkey: ephemeralSol.publicKey,
+        toPubkey: (await Keypair.generate()).publicKey,
+        lamports: 1000,
+      }),
+    ],
+  }).compileToV0Message();
+  const unsignedTx = new VersionedTransaction(msg);
+  const unsignedBase64 = Buffer.from(unsignedTx.serialize()).toString('base64');
+  const signedBase64 = await signJupiterBase64Transaction(unsignedBase64, parsedB58);
+  const signedTx = VersionedTransaction.deserialize(Buffer.from(signedBase64, 'base64'));
+  assert.equal(signedTx.signatures.length, 1);
+  assert.ok(signedTx.signatures[0].some((b) => b !== 0));
+
+  // 2. Ephemeral EVM key parsing + strict Morpho Flash Auto-Execution safety gates
+  const ephemeralEvmPriv = generatePrivateKey();
+  const evmAcc = parseEvmBotAccount(ephemeralEvmPriv);
+  assert.ok(evmAcc);
+  assert.equal(parseEvmBotAccount('0x1234'), null);
+
+  const goOpp = {
+    id: 'go_1',
+    pairLabel: 'WETH/USDG',
+    tokenSymbol: 'WETH',
+    tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+    quoteSymbol: 'USDG',
+    quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+    dexBuy: 'uniswap',
+    dexSell: 'ramses',
+    buyPriceUsd: 2500,
+    sellPriceUsd: 2590,
+    spreadPct: 3.6,
+    poolBuyLiqUsd: 10_000_000,
+    poolSellLiqUsd: 10_000_000,
+    optimalSizeUsdg: 50_000,
+    optimalNetEur: 42.5,
+    forced10mNetEur: -5000,
+    priceImpactOptimalPct: 0.4,
+    priceImpact10mPct: 35,
+    gasCostEur: 0.02,
+    sizeBreakdown: [],
+    goReady: true,
+    reason: 'GO >= 10 EUR',
+  };
+
+  // Must refuse when contract owner mismatches
+  const wrongOwner = shouldAutoExecuteFlashLoan({
+    autoSignEnabled: true,
+    emergencyStop: false,
+    evmSignerAddress: evmAcc.address,
+    contractAddress: '0x1111111111111111111111111111111111111111',
+    contractOwnerOnChain: '0x2222222222222222222222222222222222222222',
+    ethBalance: 0.003,
+    opportunity: goOpp,
+    minProfitEur: 10,
+    lastFlashTxAt: null,
+  });
+  assert.equal(wrongOwner.allowed, false);
+
+  // Must refuse when opportunity is NO_GO (< minProfitEur)
+  const noGoGate = shouldAutoExecuteFlashLoan({
+    autoSignEnabled: true,
+    emergencyStop: false,
+    evmSignerAddress: evmAcc.address,
+    contractAddress: '0x1111111111111111111111111111111111111111',
+    contractOwnerOnChain: evmAcc.address,
+    ethBalance: 0.003,
+    opportunity: { ...goOpp, goReady: false, optimalNetEur: 2.1 },
+    minProfitEur: 10,
+    lastFlashTxAt: null,
+  });
+  assert.equal(noGoGate.allowed, false);
+
+  // Must refuse during cooldown
+  const nowTs = 1_000_000;
+  const cooldownGate = shouldAutoExecuteFlashLoan({
+    autoSignEnabled: true,
+    emergencyStop: false,
+    evmSignerAddress: evmAcc.address,
+    contractAddress: '0x1111111111111111111111111111111111111111',
+    contractOwnerOnChain: evmAcc.address,
+    ethBalance: 0.003,
+    opportunity: goOpp,
+    minProfitEur: 10,
+    lastFlashTxAt: nowTs - 10_000,
+    now: nowTs,
+  });
+  assert.equal(cooldownGate.allowed, false);
+
+  // Allows when all checks pass
+  const okGate = shouldAutoExecuteFlashLoan({
+    autoSignEnabled: true,
+    emergencyStop: false,
+    evmSignerAddress: evmAcc.address,
+    contractAddress: '0x1111111111111111111111111111111111111111',
+    contractOwnerOnChain: evmAcc.address,
+    ethBalance: 0.003,
+    opportunity: goOpp,
+    minProfitEur: 10,
+    lastFlashTxAt: nowTs - 60_000,
+    now: nowTs,
+  });
+  assert.equal(okGate.allowed, true);
+});
+

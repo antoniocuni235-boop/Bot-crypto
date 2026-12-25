@@ -34,6 +34,7 @@ export const DEFAULT_RISK_CONFIG: RiskConfig = {
   usdEurRate: 0.92,
   autoTradingEnabled: true,
   autoScannerEnabled: true,
+  autoSignEnabled: true,
   mode: 'paper',
 };
 

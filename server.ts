@@ -4,9 +4,11 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
 import {
+  AutoSignerStatus,
   EvaluatedToken,
   GeminiInsight,
   PersistedSystemState,
+  Position,
   RiskConfig,
   TokenCandidate,
 } from './src/engine/types';
@@ -57,6 +59,14 @@ import {
   scanRobinhoodChainArb,
   simulateOwnerFlashExecution,
 } from './src/server/evmServices';
+import {
+  deployOwnerContractWithBotSigner,
+  executeAutoFlashArb,
+  executeAutoSolanaSwap,
+  parseEvmBotAccount,
+  parseSolanaBotKeypair,
+  shouldAutoExecuteFlashLoan,
+} from './src/server/autoSigner';
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -68,6 +78,189 @@ const aiClient = process.env.GEMINI_API_KEY
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     })
   : null;
+
+let solanaBotKeypair: Awaited<ReturnType<typeof parseSolanaBotKeypair>> = null;
+let solanaKeypairLoaded = false;
+async function ensureSolanaBotKeypair() {
+  if (!solanaKeypairLoaded) {
+    solanaKeypairLoaded = true;
+    solanaBotKeypair = await parseSolanaBotKeypair(process.env.SOLANA_BOT_PRIVATE_KEY);
+  }
+  return solanaBotKeypair;
+}
+const evmBotAccount = parseEvmBotAccount(process.env.EVM_BOT_PRIVATE_KEY);
+
+const autoSignerMeta = {
+  solanaBalanceSol: null as number | null,
+  evmBalanceEth: null as number | null,
+  evmMatchesContractOwner: false,
+  lastAutoSolTxAt: null as number | null,
+  lastAutoSolTxHash: null as string | null,
+  lastAutoSolError: null as string | null,
+  lastAutoFlashTxAt: null as number | null,
+  lastAutoFlashTxHash: null as string | null,
+  lastAutoFlashError: null as string | null,
+};
+const autoSolMintCooldown = new Map<string, number>();
+
+function getAutoSignerStatus(): AutoSignerStatus {
+  const solPub = solanaBotKeypair ? solanaBotKeypair.publicKey.toBase58() : null;
+  const evmPub = evmBotAccount ? evmBotAccount.address : null;
+  const solBal =
+    solPub && state.operationalWallet.connectedAddress === solPub
+      ? (state.operationalWallet.solBalance ?? autoSignerMeta.solanaBalanceSol)
+      : autoSignerMeta.solanaBalanceSol;
+  const spendableSol = solBal != null ? Math.max(0, solBal - state.riskConfig.solGasReserve) : null;
+  return {
+    solanaConfigured: Boolean(solanaBotKeypair),
+    solanaPublicKey: solPub,
+    solanaBalanceSol: solBal,
+    solanaSpendableEur:
+      spendableSol != null ? round2(spendableSol * state.riskConfig.solEurRate) : null,
+    evmConfigured: Boolean(evmBotAccount),
+    evmPublicKey: evmPub,
+    evmBalanceEth:
+      evmPub && state.ownerFlash?.config.ownerAddress?.toLowerCase() === evmPub.toLowerCase()
+        ? (state.ownerFlash.config.ethBalance ?? autoSignerMeta.evmBalanceEth)
+        : autoSignerMeta.evmBalanceEth,
+    evmMatchesContractOwner: Boolean(
+      evmPub &&
+        state.ownerFlash?.config.contractOwnerOnChain &&
+        state.ownerFlash.config.contractOwnerOnChain.toLowerCase() === evmPub.toLowerCase()
+    ),
+    autoSignEnabled: state.riskConfig.autoSignEnabled !== false,
+    ownerAutoSignEnabled: state.ownerFlash?.config.autoSignEnabled !== false,
+    lastAutoSolTxAt: autoSignerMeta.lastAutoSolTxAt,
+    lastAutoSolTxHash: autoSignerMeta.lastAutoSolTxHash,
+    lastAutoSolError: autoSignerMeta.lastAutoSolError,
+    lastAutoFlashTxAt: autoSignerMeta.lastAutoFlashTxAt,
+    lastAutoFlashTxHash: autoSignerMeta.lastAutoFlashTxHash,
+    lastAutoFlashError: autoSignerMeta.lastAutoFlashError,
+  };
+}
+
+async function refreshAutoSignerBalances(): Promise<void> {
+  const solKp = await ensureSolanaBotKeypair();
+  if (solKp) {
+    const botPub = solKp.publicKey.toBase58();
+    try {
+      const synced = await syncWalletOnChain(botPub, state.riskConfig.solEurRate);
+      autoSignerMeta.solanaBalanceSol = synced.solBalance;
+      if (!state.operationalWallet.connectedAddress || state.operationalWallet.connectedAddress === botPub) {
+        state.operationalWallet = { ...synced, walletRole: 'operational' };
+        state.verificationFlags.realPhantomConnected = true;
+        state.verificationFlags.realBalanceRead = true;
+      }
+    } catch {
+      // Keep last known balance on transient RPC timeout
+    }
+  }
+  if (evmBotAccount) {
+    const cur = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
+    try {
+      const evmStatus = await readEvmOwnerStatus({
+        ownerAddress: evmBotAccount.address,
+        contractAddress: cur.contractAddress,
+        rpcUrl: cur.rpcUrl,
+      });
+      autoSignerMeta.evmBalanceEth = evmStatus.ethBalance;
+      autoSignerMeta.evmMatchesContractOwner = evmStatus.contractVerified;
+      if (!cur.ownerAddress || cur.ownerAddress.toLowerCase() === evmBotAccount.address.toLowerCase()) {
+        state.ownerFlash = {
+          config: {
+            ...cur,
+            ownerAddress: evmBotAccount.address,
+            ethBalance: evmStatus.ethBalance ?? cur.ethBalance,
+            contractVerified: evmStatus.contractVerified,
+            contractOwnerOnChain: evmStatus.contractOwnerOnChain,
+            lastCheckedAt: Date.now(),
+            checkError: evmStatus.checkError,
+          },
+          scan: state.ownerFlash?.scan ?? null,
+        };
+      }
+    } catch {
+      // Non-fatal RPC read failure
+    }
+  }
+}
+
+async function tryAutoSignSolanaSell(
+  pos: Position,
+  sellSignal: { shouldSell: boolean; fractionToSell: number; label: 'STOP_LOSS' | 'TP1' | 'TP2' | 'TP3' | 'TRAILING_STOP' | 'LIQUIDITY_DROP' | 'RUG_ALERT' | 'MANUAL'; reason: string }
+): Promise<{ executed: boolean; updatedPosition: Position | null }> {
+  if (
+    !solanaBotKeypair ||
+    state.riskConfig.autoSignEnabled === false ||
+    state.operationalWallet.walletRole !== 'operational' ||
+    state.operationalWallet.connectedAddress !== solanaBotKeypair.publicKey.toBase58()
+  ) {
+    return { executed: false, updatedPosition: pos };
+  }
+  const now = Date.now();
+  const lastTry = autoSolMintCooldown.get(`SELL:${pos.tokenAddress}`) ?? 0;
+  if (now - lastTry < 25_000) {
+    return { executed: false, updatedPosition: pos };
+  }
+  autoSolMintCooldown.set(`SELL:${pos.tokenAddress}`, now);
+
+  try {
+    const synced = await syncWalletOnChain(solanaBotKeypair.publicKey.toBase58(), state.riskConfig.solEurRate);
+    state.operationalWallet = { ...synced, walletRole: 'operational' };
+    autoSignerMeta.solanaBalanceSol = synced.solBalance;
+    const holding = synced.tokenHoldings.find((h) => h.mint === pos.tokenAddress);
+    if (!holding || !holding.rawAmount || BigInt(holding.rawAmount) <= 0n) {
+      return { executed: false, updatedPosition: pos };
+    }
+    const share = Math.max(0.1, Math.min(1, sellSignal.fractionToSell));
+    const raw = BigInt(holding.rawAmount);
+    const scaled = share >= 0.99 ? raw : (raw * BigInt(Math.round(share * 1000))) / 1000n;
+    const amountAtomic = (scaled > 0n ? scaled : raw).toString();
+
+    const exec = await executeAutoSolanaSwap({
+      keypair: solanaBotKeypair,
+      inputMint: pos.tokenAddress,
+      outputMint: SOL_MINT,
+      amountAtomic,
+      slippageBps: state.riskConfig.maxSlippageBps,
+      priorityFeeLamports: Math.round(state.riskConfig.priorityFeeSol * 1e9),
+    });
+
+    if (!exec.ok || !exec.signature) {
+      autoSignerMeta.lastAutoSolError = exec.error ?? 'Auto-Sell Solana fallito';
+      appendAuditLog(state, 'WARN', 'Auto-Sell Live Fallito', `Impossibile auto-firmare vendita ${pos.symbol}: ${autoSignerMeta.lastAutoSolError}`);
+      return { executed: false, updatedPosition: pos };
+    }
+
+    autoSignerMeta.lastAutoSolTxAt = Date.now();
+    autoSignerMeta.lastAutoSolTxHash = exec.signature;
+    autoSignerMeta.lastAutoSolError = null;
+    state.verificationFlags.onChainSellConfirmed = exec.confirmed;
+    state.verificationFlags.netProfitCalculated = true;
+
+    const { updatedPosition, closedTrade } = executePaperSell(pos, sellSignal, state.riskConfig);
+    closedTrade.mode = 'live_assisted';
+    closedTrade.txSignature = exec.signature;
+    closedTrade.verifiedOnChain = exec.confirmed;
+    state.closedTrades.unshift(closedTrade);
+    state.pendingLiveOrders = state.pendingLiveOrders.map((o) =>
+      o.tokenAddress === pos.tokenAddress && o.side === 'SELL' && o.status === 'AWAITING_SIGNATURE'
+        ? { ...o, status: 'CONFIRMED', txSignature: exec.signature }
+        : o
+    );
+    appendAuditLog(
+      state,
+      'EXECUTION',
+      `Auto-Sell Live Firmato (${sellSignal.label})`,
+      `${closedTrade.symbol} venduto automaticamente on-chain (${exec.signature.slice(0, 10)}…) · Net ${closedTrade.netPnlEur >= 0 ? '+' : ''}€${closedTrade.netPnlEur.toFixed(2)}`,
+      sellSignal.reason
+    );
+    return { executed: true, updatedPosition };
+  } catch (err) {
+    autoSignerMeta.lastAutoSolError = err instanceof Error ? err.message : 'Errore auto-sell Solana';
+    return { executed: false, updatedPosition: pos };
+  }
+}
 
 let state: PersistedSystemState = loadState();
 let latestEvaluated: EvaluatedToken[] = [];
@@ -329,13 +522,19 @@ async function runScanCycle(reason = 'auto'): Promise<{
       );
     }
 
-    // Periodically refresh connected Phantom operational wallet balance on-chain
-    if (state.operationalWallet.connectedAddress && state.stats.scanCycles % 2 === 1) {
-      try {
-        const synced = await syncWalletOnChain(state.operationalWallet.connectedAddress, state.riskConfig.solEurRate);
-        state.operationalWallet = { ...state.operationalWallet, ...synced };
-      } catch {
-        // Keep last known balance on transient RPC rate-limit
+    // Periodically refresh connected wallet (or configured server bot signer) balance on-chain
+    if (state.stats.scanCycles % 2 === 1) {
+      await refreshAutoSignerBalances();
+      if (
+        state.operationalWallet.connectedAddress &&
+        state.operationalWallet.connectedAddress !== solanaBotKeypair?.publicKey.toBase58()
+      ) {
+        try {
+          const synced = await syncWalletOnChain(state.operationalWallet.connectedAddress, state.riskConfig.solEurRate);
+          state.operationalWallet = { ...state.operationalWallet, ...synced };
+        } catch {
+          // Keep last known balance on transient RPC rate-limit
+        }
       }
     }
 
@@ -398,29 +597,34 @@ async function runScanCycle(reason = 'auto'): Promise<{
           );
           if (updatedPosition) nextPositions.push(updatedPosition);
         } else if (sellSignal.shouldSell && pos.mode === 'live_assisted') {
-          const existingPending = state.pendingLiveOrders.some(
-            (o) => o.tokenAddress === pos.tokenAddress && o.side === 'SELL' && o.status === 'AWAITING_SIGNATURE'
-          );
-          if (!existingPending) {
-            state.pendingLiveOrders.unshift({
-              id: `ord_${Date.now()}_${pos.symbol}`,
-              tokenAddress: pos.tokenAddress,
-              symbol: pos.symbol,
-              name: pos.name,
-              side: 'SELL',
-              amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
-              fractionToSell: sellSignal.fractionToSell,
-              expectedPriceUsd: updated.currentPriceUsd,
-              slippageBps: state.riskConfig.maxSlippageBps,
-              safetyScore: updated.safetyScoreAtEntry,
-              opportunityScore: updated.opportunityScoreAtEntry,
-              reason: sellSignal.reason,
-              createdAt: Date.now(),
-              status: 'AWAITING_SIGNATURE',
-            });
-            appendAuditLog(state, 'WARN', 'Live Sell Alert', `Richiesta firma Phantom per vendere ${pos.symbol}: ${sellSignal.reason}`);
+          const autoSold = await tryAutoSignSolanaSell(updated, sellSignal);
+          if (autoSold.executed) {
+            if (autoSold.updatedPosition) nextPositions.push(autoSold.updatedPosition);
+          } else {
+            const existingPending = state.pendingLiveOrders.some(
+              (o) => o.tokenAddress === pos.tokenAddress && o.side === 'SELL' && o.status === 'AWAITING_SIGNATURE'
+            );
+            if (!existingPending) {
+              state.pendingLiveOrders.unshift({
+                id: `ord_${Date.now()}_${pos.symbol}`,
+                tokenAddress: pos.tokenAddress,
+                symbol: pos.symbol,
+                name: pos.name,
+                side: 'SELL',
+                amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
+                fractionToSell: sellSignal.fractionToSell,
+                expectedPriceUsd: updated.currentPriceUsd,
+                slippageBps: state.riskConfig.maxSlippageBps,
+                safetyScore: updated.safetyScoreAtEntry,
+                opportunityScore: updated.opportunityScoreAtEntry,
+                reason: sellSignal.reason,
+                createdAt: Date.now(),
+                status: 'AWAITING_SIGNATURE',
+              });
+              appendAuditLog(state, 'WARN', 'Live Sell Alert', `Richiesta firma Phantom per vendere ${pos.symbol}: ${sellSignal.reason}`);
+            }
+            nextPositions.push(updated);
           }
-          nextPositions.push(updated);
         } else {
           nextPositions.push(updated);
         }
@@ -489,33 +693,74 @@ async function runScanCycle(reason = 'auto'): Promise<{
                 top.buyReasons.join(' · ')
               );
             } else {
-              const exists = state.pendingLiveOrders.some(
-                (o) => o.tokenAddress === top.token.address && o.side === 'BUY' && o.status === 'AWAITING_SIGNATURE'
-              );
-              if (!exists) {
-                const lamports = Math.round((sizeEur / Math.max(state.riskConfig.solEurRate, 1)) * 1e9);
-                state.pendingLiveOrders.unshift({
-                  id: `ord_${Date.now()}_${top.token.symbol}`,
-                  tokenAddress: top.token.address,
-                  symbol: top.token.symbol,
-                  name: top.token.name,
-                  side: 'BUY',
-                  amountEur: sizeEur,
-                  amountLamports: String(lamports),
-                  expectedPriceUsd: top.token.priceUsd,
+              const lamports = Math.max(1_000_000, Math.round((sizeEur / Math.max(state.riskConfig.solEurRate, 1)) * 1e9));
+              const canAutoSignSol =
+                Boolean(solanaBotKeypair) &&
+                state.riskConfig.autoSignEnabled !== false &&
+                state.operationalWallet.walletRole === 'operational' &&
+                state.operationalWallet.connectedAddress === solanaBotKeypair?.publicKey.toBase58();
+              const lastBuyTry = autoSolMintCooldown.get(`BUY:${top.token.address}`) ?? 0;
+
+              if (canAutoSignSol && solanaBotKeypair && Date.now() - lastBuyTry >= 45_000) {
+                autoSolMintCooldown.set(`BUY:${top.token.address}`, Date.now());
+                const exec = await executeAutoSolanaSwap({
+                  keypair: solanaBotKeypair,
+                  inputMint: SOL_MINT,
+                  outputMint: top.token.address,
+                  amountAtomic: String(lamports),
                   slippageBps: state.riskConfig.maxSlippageBps,
-                  safetyScore: top.safetyScore,
-                  opportunityScore: top.opportunityScore,
-                  reason: `Verificato RPC+Jupiter · ${top.buyReasons.slice(0, 2).join(', ')}`,
-                  createdAt: Date.now(),
-                  status: 'AWAITING_SIGNATURE',
+                  priorityFeeLamports: Math.round(state.riskConfig.priorityFeeSol * 1e9),
                 });
-                appendAuditLog(
-                  state,
-                  'WARN',
-                  'Live Buy Queued',
-                  `Opportunità live verificata ${top.token.symbol} (€${sizeEur.toFixed(2)}) in attesa di firma Phantom autorizzata.`
+                if (exec.ok && exec.signature) {
+                  autoSignerMeta.lastAutoSolTxAt = Date.now();
+                  autoSignerMeta.lastAutoSolTxHash = exec.signature;
+                  autoSignerMeta.lastAutoSolError = null;
+                  const livePos = openPaperPosition(top, sizeEur, state.riskConfig);
+                  livePos.mode = 'live_assisted';
+                  livePos.txSignature = exec.signature;
+                  livePos.verifiedOnChain = exec.confirmed;
+                  state.positions.unshift(livePos);
+                  state.verificationFlags.liveTestSwapAuthorized = true;
+                  state.verificationFlags.onChainBuyConfirmed = exec.confirmed;
+                  appendAuditLog(
+                    state,
+                    'EXECUTION',
+                    'Auto-Buy Live Firmato',
+                    `Acquistato automaticamente ${livePos.symbol} (€${sizeEur.toFixed(2)}) · tx ${exec.signature.slice(0, 10)}…`,
+                    `https://solscan.io/tx/${exec.signature}`
+                  );
+                } else {
+                  autoSignerMeta.lastAutoSolError = exec.error ?? 'Auto-Buy Solana fallito';
+                  appendAuditLog(state, 'WARN', 'Auto-Buy Live Fallito', `Errore firma automatica ${top.token.symbol}: ${autoSignerMeta.lastAutoSolError}`);
+                }
+              } else {
+                const exists = state.pendingLiveOrders.some(
+                  (o) => o.tokenAddress === top.token.address && o.side === 'BUY' && o.status === 'AWAITING_SIGNATURE'
                 );
+                if (!exists) {
+                  state.pendingLiveOrders.unshift({
+                    id: `ord_${Date.now()}_${top.token.symbol}`,
+                    tokenAddress: top.token.address,
+                    symbol: top.token.symbol,
+                    name: top.token.name,
+                    side: 'BUY',
+                    amountEur: sizeEur,
+                    amountLamports: String(lamports),
+                    expectedPriceUsd: top.token.priceUsd,
+                    slippageBps: state.riskConfig.maxSlippageBps,
+                    safetyScore: top.safetyScore,
+                    opportunityScore: top.opportunityScore,
+                    reason: `Verificato RPC+Jupiter · ${top.buyReasons.slice(0, 2).join(', ')}`,
+                    createdAt: Date.now(),
+                    status: 'AWAITING_SIGNATURE',
+                  });
+                  appendAuditLog(
+                    state,
+                    'WARN',
+                    'Live Buy Queued',
+                    `Opportunità live verificata ${top.token.symbol} (€${sizeEur.toFixed(2)}) in attesa di firma Phantom autorizzata.`
+                  );
+                }
               }
             }
           }
@@ -526,16 +771,58 @@ async function runScanCycle(reason = 'auto'): Promise<{
     recordEquitySnapshot();
     if (state.ownerFlash?.config.autoMonitorEnabled !== false) {
       try {
-        const minProfit = state.ownerFlash?.config.minProfitEur ?? 10;
+        const curCfg = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
+        const minProfit = curCfg.minProfitEur ?? 10;
         const scan = await scanRobinhoodChainArb(
           minProfit,
           state.riskConfig.usdEurRate,
-          state.ownerFlash?.config.rpcUrl ?? ROBINHOOD_CHAIN_DEFAULTS.rpcUrl
+          curCfg.rpcUrl ?? ROBINHOOD_CHAIN_DEFAULTS.rpcUrl
         );
         state.ownerFlash = {
-          config: state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG },
+          config: curCfg,
           scan,
         };
+
+        // Unattended auto-sign for Morpho Flash Arbitrage when GO >= minProfitEur & RPC pre-sim passes
+        const topOpp = scan.opportunities[0] ?? null;
+        const flashGate = shouldAutoExecuteFlashLoan({
+          autoSignEnabled: curCfg.autoSignEnabled !== false,
+          emergencyStop: state.emergencyStop,
+          evmSignerAddress: evmBotAccount?.address ?? null,
+          contractAddress: curCfg.contractAddress,
+          contractOwnerOnChain: curCfg.contractOwnerOnChain,
+          ethBalance: curCfg.ethBalance ?? autoSignerMeta.evmBalanceEth,
+          opportunity: topOpp,
+          minProfitEur: minProfit,
+          lastFlashTxAt: autoSignerMeta.lastAutoFlashTxAt,
+        });
+
+        if (flashGate.allowed && evmBotAccount && curCfg.contractAddress && topOpp && reason !== 'init_only') {
+          const flashExec = await executeAutoFlashArb({
+            account: evmBotAccount,
+            contractAddress: curCfg.contractAddress,
+            uniswapRouterAddress: curCfg.uniswapRouterAddress,
+            opportunity: topOpp,
+            minProfitEur: minProfit,
+            usdEurRate: state.riskConfig.usdEurRate,
+            rpcUrl: curCfg.rpcUrl,
+          });
+          if (flashExec.ok && flashExec.txHash) {
+            autoSignerMeta.lastAutoFlashTxAt = Date.now();
+            autoSignerMeta.lastAutoFlashTxHash = flashExec.txHash;
+            autoSignerMeta.lastAutoFlashError = null;
+            appendAuditLog(
+              state,
+              'EXECUTION',
+              'Flash Loan Morpho Auto-Firmato',
+              `Prestito ${topOpp.optimalSizeUsdg.toLocaleString('it-IT')} USDG su ${topOpp.pairLabel} firmato automaticamente (+€${topOpp.optimalNetEur.toFixed(2)}): ${flashExec.txHash.slice(0, 12)}…`,
+              `${curCfg.explorerUrl}/tx/${flashExec.txHash}`
+            );
+          } else {
+            autoSignerMeta.lastAutoFlashError = flashExec.error ?? 'Pre-simulazione revertita (0 gas perso)';
+            appendAuditLog(state, 'INFO', 'Guard Flash Auto-Firma', `${topOpp.pairLabel}: ${autoSignerMeta.lastAutoFlashError}`);
+          }
+        }
       } catch {
         // Non-fatal Robinhood scan error
       }
@@ -592,30 +879,36 @@ async function monitorOpenPositionsOnly(): Promise<void> {
         changed = true;
         if (updatedPosition) nextPositions.push(updatedPosition);
       } else if (sellSignal.shouldSell && pos.mode === 'live_assisted') {
-        const exists = state.pendingLiveOrders.some(
-          (o) => o.tokenAddress === pos.tokenAddress && o.side === 'SELL' && o.status === 'AWAITING_SIGNATURE'
-        );
-        if (!exists) {
-          state.pendingLiveOrders.unshift({
-            id: `ord_${Date.now()}_${pos.symbol}`,
-            tokenAddress: pos.tokenAddress,
-            symbol: pos.symbol,
-            name: pos.name,
-            side: 'SELL',
-            amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
-            fractionToSell: sellSignal.fractionToSell,
-            expectedPriceUsd: updated.currentPriceUsd,
-            slippageBps: state.riskConfig.maxSlippageBps,
-            safetyScore: updated.safetyScoreAtEntry,
-            opportunityScore: updated.opportunityScoreAtEntry,
-            reason: sellSignal.reason,
-            createdAt: Date.now(),
-            status: 'AWAITING_SIGNATURE',
-          });
-          appendAuditLog(state, 'WARN', 'Live Sell Alert', `Richiesta firma Phantom per vendere ${pos.symbol}: ${sellSignal.reason}`);
+        const autoSold = await tryAutoSignSolanaSell(updated, sellSignal);
+        if (autoSold.executed) {
           changed = true;
+          if (autoSold.updatedPosition) nextPositions.push(autoSold.updatedPosition);
+        } else {
+          const exists = state.pendingLiveOrders.some(
+            (o) => o.tokenAddress === pos.tokenAddress && o.side === 'SELL' && o.status === 'AWAITING_SIGNATURE'
+          );
+          if (!exists) {
+            state.pendingLiveOrders.unshift({
+              id: `ord_${Date.now()}_${pos.symbol}`,
+              tokenAddress: pos.tokenAddress,
+              symbol: pos.symbol,
+              name: pos.name,
+              side: 'SELL',
+              amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
+              fractionToSell: sellSignal.fractionToSell,
+              expectedPriceUsd: updated.currentPriceUsd,
+              slippageBps: state.riskConfig.maxSlippageBps,
+              safetyScore: updated.safetyScoreAtEntry,
+              opportunityScore: updated.opportunityScoreAtEntry,
+              reason: sellSignal.reason,
+              createdAt: Date.now(),
+              status: 'AWAITING_SIGNATURE',
+            });
+            appendAuditLog(state, 'WARN', 'Live Sell Alert', `Richiesta firma Phantom per vendere ${pos.symbol}: ${sellSignal.reason}`);
+            changed = true;
+          }
+          nextPositions.push(updated);
         }
-        nextPositions.push(updated);
       } else {
         nextPositions.push(updated);
       }
@@ -664,6 +957,7 @@ app.get('/api/state', (_req, res) => {
     evaluatedCount: latestEvaluated.length,
     evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
     geminiAvailable: Boolean(aiClient),
+    autoSigner: getAutoSignerStatus(),
   });
 });
 
@@ -687,6 +981,7 @@ app.post('/api/scanner/scan', async (_req, res) => {
       evaluatedTokens: result.evaluated.map(summarizeEvaluated),
       state,
       metrics: computePortfolioMetrics(),
+      autoSigner: getAutoSignerStatus(),
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore scansione' });
@@ -835,6 +1130,7 @@ app.post('/api/config', (req, res) => {
   }
   if (typeof patch.autoTradingEnabled === 'boolean') safePatch.autoTradingEnabled = patch.autoTradingEnabled;
   if (typeof patch.autoScannerEnabled === 'boolean') safePatch.autoScannerEnabled = patch.autoScannerEnabled;
+  if (typeof patch.autoSignEnabled === 'boolean') safePatch.autoSignEnabled = patch.autoSignEnabled;
   if (patch.mode === 'paper' || patch.mode === 'live_assisted') safePatch.mode = patch.mode;
 
   const previousMode = state.riskConfig.mode;
@@ -865,7 +1161,7 @@ app.post('/api/config', (req, res) => {
   });
   appendAuditLog(state, 'SECURITY', 'Configurazione Rischio', 'Parametri di rischio aggiornati dal proprietario.', JSON.stringify(safePatch));
   saveState(state);
-  res.json({ ok: true, state, metrics: computePortfolioMetrics() });
+  res.json({ ok: true, state, metrics: computePortfolioMetrics(), autoSigner: getAutoSignerStatus() });
 });
 
 app.post('/api/control/emergency-stop', (req, res) => {
@@ -891,6 +1187,8 @@ app.post('/api/control/emergency-stop', (req, res) => {
 async function executeStartAllSystems(): Promise<void> {
   state.emergencyStop = false;
   state.emergencyStopReason = null;
+  await refreshAutoSignerBalances();
+
   const hasRealSol = Boolean(
     state.operationalWallet.connectedAddress &&
       state.operationalWallet.solBalance != null &&
@@ -928,14 +1226,50 @@ async function executeStartAllSystems(): Promise<void> {
     minOpportunityScore: 68,
     autoScannerEnabled: true,
     autoTradingEnabled: true,
+    autoSignEnabled: true,
     mode: hasRealSol && spendableSol > 0.01 ? 'live_assisted' : state.riskConfig.mode,
   };
 
+  let curOwner = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
+  curOwner = {
+    ...curOwner,
+    autoMonitorEnabled: true,
+    autoSignEnabled: true,
+  };
+
+  // If EVM bot signer is configured with ETH gas and contract isn't deployed yet, deploy automatically in 1 click!
+  if (
+    evmBotAccount &&
+    !curOwner.contractAddress &&
+    (autoSignerMeta.evmBalanceEth ?? curOwner.ethBalance ?? 0) >= 0.0003
+  ) {
+    const dep = await deployOwnerContractWithBotSigner({
+      account: evmBotAccount,
+      minProfitEur: curOwner.minProfitEur ?? 10,
+      usdEurRate: state.riskConfig.usdEurRate,
+      rpcUrl: curOwner.rpcUrl,
+    });
+    if (dep.ok && dep.contractAddress) {
+      curOwner = {
+        ...curOwner,
+        ownerAddress: evmBotAccount.address,
+        contractAddress: dep.contractAddress,
+        contractOwnerOnChain: evmBotAccount.address,
+        contractVerified: true,
+        lastCheckedAt: Date.now(),
+      };
+      appendAuditLog(
+        state,
+        'EXECUTION',
+        'Contratto Padrone Auto-Deployato',
+        `Contratto Flash Loan deployato automaticamente dal bot EVM (${dep.contractAddress})`,
+        dep.txHash
+      );
+    }
+  }
+
   state.ownerFlash = {
-    config: {
-      ...(state.ownerFlash?.config ?? DEFAULT_OWNER_EVM_CONFIG),
-      autoMonitorEnabled: true,
-    },
+    config: curOwner,
     scan: state.ownerFlash?.scan ?? null,
   };
   state.lastMasterStartAt = Date.now();
@@ -944,11 +1278,12 @@ async function executeStartAllSystems(): Promise<void> {
   await runScanCycle('start_all');
   void refreshAiCouncil(true);
 
+  const solSignerMode = solanaBotKeypair ? 'Auto-Firma Attiva' : 'Live Assistito SOL';
   appendAuditLog(
     state,
     'SECURITY',
     'Avvio Unificato 24/7',
-    `Sistema completo avviato in 1 click: Bot Solana (${state.riskConfig.mode === 'live_assisted' ? 'Live Assistito SOL' : 'Paper'}, max 20 posizioni), 7 IA attive e scanner prestiti Morpho 0-Fee H24.`
+    `Sistema completo avviato in 1 click: Bot Solana (${state.riskConfig.mode === 'live_assisted' ? solSignerMode : 'Paper'}, max 20 posizioni), 7 IA attive e prestiti Morpho 0-Fee (${evmBotAccount ? 'Auto-Firma Attiva' : 'Pre-Simulazione H24'}).`
   );
   saveState(state);
 }
@@ -961,6 +1296,7 @@ app.post('/api/control/start-all', async (_req, res) => {
       state,
       metrics: computePortfolioMetrics(),
       evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
+      autoSigner: getAutoSignerStatus(),
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore avvio sistema' });
@@ -975,6 +1311,7 @@ app.post('/api/control/activate-safe-mode', async (_req, res) => {
       state,
       metrics: computePortfolioMetrics(),
       evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
+      autoSigner: getAutoSignerStatus(),
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore attivazione sistema' });
@@ -1424,6 +1761,7 @@ app.post('/api/owner/verify', async (req, res) => {
   const ownerRaw = req.body?.ownerAddress !== undefined ? String(req.body.ownerAddress ?? '').trim() : cur.ownerAddress;
   const contractRaw = req.body?.contractAddress !== undefined ? String(req.body.contractAddress ?? '').trim() : cur.contractAddress;
   const minProfitRaw = req.body?.minProfitEur !== undefined ? Number(req.body.minProfitEur) : cur.minProfitEur;
+  const autoSignRaw = typeof req.body?.autoSignEnabled === 'boolean' ? req.body.autoSignEnabled : cur.autoSignEnabled;
 
   if (ownerRaw && !isValidEvmAddress(ownerRaw)) {
     res.status(400).json({ ok: false, error: 'Indirizzo Phantom EVM (0x...) non valido.' });
@@ -1446,6 +1784,7 @@ app.post('/api/owner/verify', async (req, res) => {
     ownerAddress: ownerRaw || null,
     contractAddress: contractRaw || null,
     minProfitEur,
+    autoSignEnabled: autoSignRaw,
     ethBalance: status.ethBalance,
     contractVerified: status.contractVerified,
     contractOwnerOnChain: status.contractOwnerOnChain,
@@ -1465,7 +1804,66 @@ app.post('/api/owner/verify', async (req, res) => {
     `Verifica Robinhood Chain (4663): ${ownerRaw ? `${ownerRaw.slice(0, 6)}…${ownerRaw.slice(-4)} (${status.ethBalance?.toFixed(6) ?? '0'} ETH)` : 'wallet 0x non impostato'} · Contratto ${status.contractVerified ? 'VERIFICATO (solo tuo owner)' : contractRaw ? 'non verificato/owner diverso' : 'non collegato'}.`
   );
   saveState(state);
-  res.json({ ok: true, state, status });
+  res.json({ ok: true, state, status, autoSigner: getAutoSignerStatus() });
+});
+
+app.post('/api/owner/auto-deploy', async (_req, res) => {
+  if (!evmBotAccount) {
+    res.status(400).json({
+      ok: false,
+      error: 'Aggiungi prima EVM_BOT_PRIVATE_KEY nelle variabili ambiente del server (Render / Secrets) per deployare e firmare automaticamente.',
+    });
+    return;
+  }
+  const cur = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
+  await refreshAutoSignerBalances();
+  const ethBal = autoSignerMeta.evmBalanceEth ?? 0;
+  if (ethBal < 0.0002) {
+    res.status(400).json({
+      ok: false,
+      error: `Gas ETH insufficiente sul wallet bot (${evmBotAccount.address}): saldo ${ethBal.toFixed(6)} ETH. Invia almeno ~0,003 ETH su Robinhood Chain.`,
+    });
+    return;
+  }
+  const dep = await deployOwnerContractWithBotSigner({
+    account: evmBotAccount,
+    minProfitEur: cur.minProfitEur ?? 10,
+    usdEurRate: state.riskConfig.usdEurRate,
+    rpcUrl: cur.rpcUrl,
+  });
+  if (!dep.ok || !dep.contractAddress) {
+    res.status(502).json({ ok: false, error: dep.error || 'Deploy automatico fallito.' });
+    return;
+  }
+  state.ownerFlash = {
+    config: {
+      ...cur,
+      ownerAddress: evmBotAccount.address,
+      contractAddress: dep.contractAddress,
+      contractVerified: true,
+      contractOwnerOnChain: evmBotAccount.address,
+      ethBalance: ethBal,
+      lastCheckedAt: Date.now(),
+      checkError: null,
+    },
+    scan: state.ownerFlash?.scan ?? null,
+  };
+  autoSignerMeta.evmMatchesContractOwner = true;
+  appendAuditLog(
+    state,
+    'EXECUTION',
+    'Contratto Padrone Auto-Deployato',
+    `Contratto deployato automaticamente dal bot EVM: ${dep.contractAddress}`,
+    dep.txHash
+  );
+  saveState(state);
+  res.json({
+    ok: true,
+    contractAddress: dep.contractAddress,
+    txHash: dep.txHash,
+    state,
+    autoSigner: getAutoSignerStatus(),
+  });
 });
 
 app.post('/api/owner/confirm-deploy', async (req, res) => {
@@ -1544,7 +1942,7 @@ app.post('/api/owner/scan', async (_req, res) => {
     };
     await refreshAiCouncil(false);
     saveState(state);
-    res.json({ ok: true, scan, state });
+    res.json({ ok: true, scan, state, autoSigner: getAutoSignerStatus() });
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Errore scansione pool Robinhood Chain' });
   }
@@ -1684,8 +2082,9 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Phantom Hunter AI] Server active on http://localhost:${PORT}`);
     // Run initial discovery scan right after boot (init_only avoids surprise instant trade before UI opens)
-    setTimeout(() => {
-      void runScanCycle('init_only');
+    setTimeout(async () => {
+      await refreshAutoSignerBalances();
+      await runScanCycle('init_only');
     }, 800);
     // Autonomous 24/7 scanning & auto-trading loop every 25 seconds
     setInterval(() => {

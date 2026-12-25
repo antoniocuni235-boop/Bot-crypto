@@ -154,6 +154,7 @@ export interface RiskConfig {
   usdEurRate: number; // Reference/live USD->EUR conversion
   autoTradingEnabled: boolean;
   autoScannerEnabled: boolean;
+  autoSignEnabled?: boolean;
   mode: TradingMode;
 }
 
@@ -394,8 +395,28 @@ export interface OwnerEvmConfig {
   ethBalance: number | null;
   minProfitEur: number;
   autoMonitorEnabled?: boolean;
+  autoSignEnabled?: boolean;
   lastCheckedAt: number | null;
   checkError: string | null;
+}
+
+export interface AutoSignerStatus {
+  solanaConfigured: boolean;
+  solanaPublicKey: string | null;
+  solanaBalanceSol: number | null;
+  solanaSpendableEur: number | null;
+  evmConfigured: boolean;
+  evmPublicKey: string | null;
+  evmBalanceEth: number | null;
+  evmMatchesContractOwner: boolean;
+  autoSignEnabled: boolean;
+  ownerAutoSignEnabled: boolean;
+  lastAutoSolTxAt: number | null;
+  lastAutoSolTxHash: string | null;
+  lastAutoSolError: string | null;
+  lastAutoFlashTxAt: number | null;
+  lastAutoFlashTxHash: string | null;
+  lastAutoFlashError: string | null;
 }
 
 export interface FlashArbSizePoint {

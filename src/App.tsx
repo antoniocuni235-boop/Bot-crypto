@@ -11,6 +11,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  AutoSignerStatus,
   BacktestResult,
   EvaluatedToken,
   PendingLiveOrder,
@@ -57,6 +58,7 @@ export default function App() {
   const [metrics, setMetrics] = useState<PortfolioMetrics | null>(null);
   const [evaluatedTokens, setEvaluatedTokens] = useState<EvaluatedToken[]>([]);
   const [geminiAvailable, setGeminiAvailable] = useState(false);
+  const [autoSigner, setAutoSigner] = useState<AutoSignerStatus | null>(null);
 
   const [selectedAiMint, setSelectedAiMint] = useState<string | null>(null);
   const [aiTokenDetail, setAiTokenDetail] = useState<EvaluatedToken | null>(null);
@@ -86,6 +88,7 @@ export default function App() {
       setMetrics(data.metrics);
       setEvaluatedTokens(data.evaluatedTokens ?? []);
       setGeminiAvailable(Boolean(data.geminiAvailable));
+      if (data.autoSigner) setAutoSigner(data.autoSigner);
       if (!selectedAiMint && data.evaluatedTokens?.length > 0) {
         setSelectedAiMint(data.evaluatedTokens[0].token.address);
       }
@@ -176,6 +179,7 @@ export default function App() {
       setState(data.state);
       setMetrics(data.metrics);
       setEvaluatedTokens(data.evaluatedTokens ?? []);
+      if (data.autoSigner) setAutoSigner(data.autoSigner);
       notify(
         data.origin === 'live_dexscreener' ? 'ok' : 'err',
         data.origin === 'live_dexscreener'
@@ -257,6 +261,7 @@ export default function App() {
       if (!res.ok || !data.ok) throw new Error(data.error || 'Errore salvataggio');
       setState(data.state);
       setMetrics(data.metrics);
+      if (data.autoSigner) setAutoSigner(data.autoSigner);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Errore configurazione');
     } finally {
@@ -326,6 +331,7 @@ export default function App() {
       setState(data.state);
       setMetrics(data.metrics);
       if (data.evaluatedTokens) setEvaluatedTokens(data.evaluatedTokens);
+      if (data.autoSigner) setAutoSigner(data.autoSigner);
 
       const scan = data.state?.ownerFlash?.scan;
       const flashSummary = scan
@@ -458,6 +464,7 @@ export default function App() {
     ownerAddress: string | null;
     contractAddress: string | null;
     minProfitEur: number;
+    autoSignEnabled?: boolean;
   }) => {
     setBusyAction('owner_verify');
     try {
@@ -469,6 +476,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Errore verifica Robinhood Chain');
       setState(data.state);
+      if (data.autoSigner) setAutoSigner(data.autoSigner);
       notify(
         'ok',
         data.status?.contractVerified
@@ -477,6 +485,22 @@ export default function App() {
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Errore verifica Robinhood Chain');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAutoDeployOwnerContract = async () => {
+    setBusyAction('owner_auto_deploy');
+    try {
+      const res = await fetch('/api/owner/auto-deploy', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Auto-deploy contratto fallito');
+      if (data.state) setState(data.state);
+      if (data.autoSigner) setAutoSigner(data.autoSigner);
+      notify('ok', `Contratto proprietario auto-deployato: ${fmtAddr(data.contractAddress, 6, 4)}`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Auto-deploy fallito');
     } finally {
       setBusyAction(null);
     }
@@ -558,6 +582,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Errore scansione Robinhood Chain');
       if (data.state) setState(data.state);
+      if (data.autoSigner) setAutoSigner(data.autoSigner);
       const top = data.scan?.opportunities?.[0];
       notify(
         data.scan?.status === 'GO' ? 'ok' : 'err',
@@ -957,9 +982,11 @@ export default function App() {
               <OverviewView
                 state={state}
                 metrics={metrics}
+                autoSigner={autoSigner}
                 onManualSell={(id, f) => void handleManualSell(id, f)}
                 onOpenScanner={() => setActiveTab('scanner')}
                 onOpenOwner={() => setActiveTab('owner')}
+                onOpenWallet={() => setActiveTab('wallet')}
                 onStartAllSystems={() => void handleStartAllSystems()}
                 onAuthorizeLiveOrder={handleAuthorizeLiveOrder}
                 onStudyCouncil={() => void handleStudyCouncil()}
@@ -1009,6 +1036,7 @@ export default function App() {
             {activeTab === 'wallet' && (
               <WalletView
                 state={state}
+                autoSigner={autoSigner}
                 onConnectPhantom={(role) => void handleConnectPhantom(role)}
                 onWatchPublicAddress={(addr) => void handleWatchPublicAddress(addr)}
                 onSyncWallet={() => void handleSyncWallet()}
@@ -1021,9 +1049,11 @@ export default function App() {
             {activeTab === 'owner' && (
               <OwnerDetailView
                 state={state}
+                autoSigner={autoSigner}
                 onConnectEvmPhantom={() => void handleConnectEvmPhantom()}
                 onVerifyOwnerState={(payload) => void handleVerifyOwnerState(payload)}
                 onDeployContract={(owner, minEur) => void handleDeployOwnerContract(owner, minEur)}
+                onAutoDeployContract={() => void handleAutoDeployOwnerContract()}
                 onScanRobinhood={() => void handleScanRobinhood()}
                 onExecuteFlashLoan={(oppId) => void handleExecuteOwnerFlashLoan(oppId)}
                 busyAction={busyAction}

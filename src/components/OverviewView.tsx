@@ -8,8 +8,8 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { ArrowUpRight, CheckCircle2, Clock, Rocket, ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react';
-import { PendingLiveOrder, PersistedSystemState, Position } from '../engine/types';
-import { fmtDateTime, fmtEur, fmtPct, fmtPriceUsd, fmtUsdCompact } from '../utils/format';
+import { AutoSignerStatus, PendingLiveOrder, PersistedSystemState, Position } from '../engine/types';
+import { fmtAddr, fmtDateTime, fmtEur, fmtPct, fmtPriceUsd, fmtUsdCompact } from '../utils/format';
 import { AiCouncilSection } from './AiCouncilSection';
 
 export interface PortfolioMetrics {
@@ -34,9 +34,11 @@ export interface PortfolioMetrics {
 interface OverviewViewProps {
   state: PersistedSystemState;
   metrics: PortfolioMetrics;
+  autoSigner: AutoSignerStatus | null;
   onManualSell: (positionId: string, fraction: number) => void;
   onOpenScanner: () => void;
   onOpenOwner: () => void;
+  onOpenWallet: () => void;
   onStartAllSystems: () => void;
   onAuthorizeLiveOrder: (order: PendingLiveOrder) => void;
   onStudyCouncil: () => void;
@@ -47,9 +49,11 @@ interface OverviewViewProps {
 export function OverviewView({
   state,
   metrics,
+  autoSigner,
   onManualSell,
   onOpenScanner,
   onOpenOwner,
+  onOpenWallet,
   onStartAllSystems,
   onAuthorizeLiveOrder,
   onStudyCouncil,
@@ -89,19 +93,19 @@ export function OverviewView({
               {allRunning ? 'TUTTI I BOT ATTIVI' : 'PRONTO ALL’AVVIO'}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#9BA3B0]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#9BA3B0]">
             <span>
               Bot Solana:{' '}
               <strong className={solBotRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
                 {solBotRunning ? `Attivo (${positions.length}/${riskConfig.maxOpenPositions})` : 'In pausa'}
               </strong>
             </span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
             <span>
               Intelligenze:{' '}
               <strong className="text-[#E8CA64]">{state.aiCouncil?.agents?.length ?? 7} IA attive</strong>
             </span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
             <button
               type="button"
               onClick={onOpenOwner}
@@ -116,6 +120,27 @@ export function OverviewView({
                   : 'Attivo H24'}
               </strong>
             </button>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <button
+              type="button"
+              onClick={autoSigner?.evmConfigured ? onOpenOwner : onOpenWallet}
+              className="hover:underline text-left"
+            >
+              Firma Automatica:{' '}
+              <strong className={autoSigner?.solanaConfigured || autoSigner?.evmConfigured ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
+                {autoSigner?.solanaConfigured || autoSigner?.evmConfigured
+                  ? `ATTIVA (${autoSigner.solanaConfigured ? 'SOL' : ''}${autoSigner.solanaConfigured && autoSigner.evmConfigured ? '+' : ''}${autoSigner.evmConfigured ? 'Morpho' : ''})`
+                  : 'Imposta secret SOLANA_BOT_PRIVATE_KEY / EVM_BOT_PRIVATE_KEY per firma H24'}
+              </strong>
+            </button>
+            {autoSigner?.lastAutoSolTxHash && (
+              <>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span className="font-mono text-[11px] text-[#10B981]">
+                  Ultima auto-tx SOL: {fmtAddr(autoSigner.lastAutoSolTxHash, 5, 4)}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
