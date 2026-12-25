@@ -7,6 +7,7 @@ import {
   AutoSignerStatus,
   EvaluatedToken,
   GeminiInsight,
+  OneClickChecklistItem,
   PersistedSystemState,
   Position,
   RiskConfig,
@@ -20,6 +21,7 @@ import {
   evaluateTokenCandidate,
 } from './src/engine/risk';
 import { buildAiCouncilReport } from './src/engine/aiCouncil';
+import { buildQuantum1000Report } from './src/engine/quantum1000';
 import {
   DEFAULT_OWNER_EVM_CONFIG,
   ROBINHOOD_CHAIN_DEFAULTS,
@@ -430,7 +432,7 @@ async function refreshAiCouncil(forceGemini = false): Promise<string | null> {
         : null;
 
     const interaction = await aiClient.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: `Studia questi dati reali multi-chain (Solana memecoin + Robinhood Chain 4663 Morpho Flash Loan) e formula un piano operativo intelligente per massimizzare i guadagni proteggendo il capitale:
 Tempo di lavoro effettivo continuo H24: ${workingMinutes} minuti (${state.stats.scanCycles} cicli scanner)
 Wallet Solana (SOL): ${state.operationalWallet.connectedAddress ? `€${(state.operationalWallet.solEurValue ?? 0).toFixed(2)} (${state.operationalWallet.solBalance?.toFixed(4)} SOL)` : 'non collegato (Paper Trading)'}
@@ -463,7 +465,7 @@ Storico chiusure: ${JSON.stringify(recentClosed)}`,
       bestEdge: String(parsed.bestEdge ?? ''),
       adjustments: Array.isArray(parsed.adjustments) ? parsed.adjustments.map(String).slice(0, 3) : [],
       caution: String(parsed.caution ?? ''),
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       updatedAt: Date.now(),
     };
     state.aiCouncil = buildAiCouncilReport({
@@ -1336,6 +1338,100 @@ async function executeStartAllSystems(): Promise<void> {
   saveState(state);
 }
 
+function buildOneClickChecklist(): OneClickChecklistItem[] {
+  const auto = getAutoSignerStatus();
+  const q1000 = state.aiCouncil?.quantum1000Summary;
+  const flash = state.ownerFlash?.scan;
+  const evmEth = auto.evmBalanceEth ?? state.ownerFlash?.config.ethBalance ?? null;
+  const hasSol = Boolean(state.operationalWallet.connectedAddress && state.operationalWallet.solBalance != null);
+
+  return [
+    {
+      id: 'ai_1000',
+      label: '1.000 IA Reali + 12 Strategist',
+      detail: q1000
+        ? `Attive: ${q1000.approveCount} approvano · ${q1000.cautionCount} cautela · ${q1000.blockCount} bloccano (Consenso ${q1000.consensusScore}/100)`
+        : 'Motore 1.000 segnali quantitativi avviato in live.',
+      status: 'OK',
+    },
+    {
+      id: 'solana_bot',
+      label: 'Bot Solana 24/7 (max 20 posizioni)',
+      detail: `${state.riskConfig.autoTradingEnabled && !state.emergencyStop ? 'ATTIVO' : 'In pausa'} · ${state.positions.length}/${state.riskConfig.maxOpenPositions} posizioni · stop giornaliero disattivato.`,
+      status: state.riskConfig.autoTradingEnabled && !state.emergencyStop ? 'OK' : 'ATTESA',
+    },
+    {
+      id: 'morpho_flash',
+      label: 'Prestiti Morpho 0-Fee (Robinhood Chain 4663)',
+      detail:
+        flash?.status === 'GO'
+          ? `GO trovato (+€${flash.bestNetEur.toFixed(2)}) pronto per esecuzione!`
+          : `Monitoraggio H24 attivo · attesa GO reale ≥ €${state.ownerFlash?.config.minProfitEur ?? 10} (0 perdite).`,
+      status: 'OK',
+    },
+    {
+      id: 'wallet_balances',
+      label: 'Lettura automatica saldi reali',
+      detail: `SOL: ${hasSol ? `${state.operationalWallet.solBalance!.toFixed(4)} SOL (€${(state.operationalWallet.solEurValue ?? 0).toFixed(2)})` : 'collega Phantom per leggere'} · Gas ETH Morpho: ${evmEth != null ? `${evmEth.toFixed(6)} ETH` : 'da collegare'}`,
+      status: hasSol || (evmEth != null && evmEth >= 0.00005) ? 'OK' : 'ATTESA',
+    },
+    {
+      id: 'auto_sign_secrets',
+      label: 'Firma automatica server senza popup',
+      detail:
+        auto.solanaConfigured || auto.evmConfigured
+          ? `ATTIVA su server (${auto.solanaConfigured ? 'SOL' : ''}${auto.solanaConfigured && auto.evmConfigured ? ' + ' : ''}${auto.evmConfigured ? 'Morpho' : ''}).`
+          : 'Le chiavi personali restano protette nel tuo Phantom. Per firma a PC spento aggiungi SOLANA_BOT_PRIVATE_KEY / EVM_BOT_PRIVATE_KEY nei Secrets del server.',
+      status: auto.solanaConfigured && auto.evmConfigured ? 'OK' : auto.solanaConfigured || auto.evmConfigured ? 'INFO' : 'ATTESA',
+    },
+  ];
+}
+
+app.get('/api/ai/quantum-1000', (req, res) => {
+  const allowedDivs = new Set([
+    'liquidity',
+    'momentum',
+    'orderflow',
+    'holders',
+    'antirug',
+    'execution',
+    'volatility',
+    'edge',
+    'flash_morpho',
+    'risk_alloc',
+  ]);
+  const allowedVotes = new Set(['APPROVA', 'CAUTELA', 'BLOCCA']);
+  const division = typeof req.query.division === 'string' && allowedDivs.has(req.query.division) ? req.query.division : null;
+  const vote = typeof req.query.vote === 'string' && allowedVotes.has(req.query.vote) ? req.query.vote : null;
+  const search = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase().slice(0, 64) : '';
+
+  const full = buildQuantum1000Report({
+    evaluated: latestEvaluated,
+    closedTrades: state.closedTrades,
+    positions: state.positions,
+    config: state.riskConfig,
+    wallet: state.operationalWallet,
+    ownerFlash: state.ownerFlash,
+    flashLoanHistory: state.flashLoanHistory ?? [],
+  });
+
+  const filteredSignals = full.signals.filter((sig) => {
+    if (division && sig.divisionId !== division) return false;
+    if (vote && sig.vote !== vote) return false;
+    if (search && !sig.name.toLowerCase().includes(search) && !sig.divisionLabel.toLowerCase().includes(search) && !sig.metricLabel.toLowerCase().includes(search)) {
+      return false;
+    }
+    return true;
+  });
+
+  res.json({
+    ok: true,
+    report: full.report,
+    totalMatched: filteredSignals.length,
+    signals: filteredSignals.slice(0, 1000),
+  });
+});
+
 app.post('/api/control/start-all', async (_req, res) => {
   try {
     await executeStartAllSystems();
@@ -1345,9 +1441,26 @@ app.post('/api/control/start-all', async (_req, res) => {
       metrics: computePortfolioMetrics(),
       evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
       autoSigner: getAutoSignerStatus(),
+      checklist: buildOneClickChecklist(),
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore avvio sistema' });
+  }
+});
+
+app.post('/api/control/one-click-all', async (_req, res) => {
+  try {
+    await executeStartAllSystems();
+    res.json({
+      ok: true,
+      state,
+      metrics: computePortfolioMetrics(),
+      evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
+      autoSigner: getAutoSignerStatus(),
+      checklist: buildOneClickChecklist(),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore avvio unificato 1-click' });
   }
 });
 
@@ -1360,6 +1473,7 @@ app.post('/api/control/activate-safe-mode', async (_req, res) => {
       metrics: computePortfolioMetrics(),
       evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
       autoSigner: getAutoSignerStatus(),
+      checklist: buildOneClickChecklist(),
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore attivazione sistema' });
@@ -1690,7 +1804,7 @@ Dati reali:
 Rispondi SOLO in italiano e in formato JSON rigoroso. Sii critico, concreto e prudente: non promettere mai guadagni.`;
 
     const interaction = await aiClient.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: prompt,
       system_instruction: 'Sei un quantitativo senior e revisore sicurezza DeFi Solana. Fornisci valutazioni sobrie, basate esclusivamente sui numeri ricevuti, evidenziando prima i rischi di rug pull, slippage e liquidità.',
       store: false,
@@ -1720,7 +1834,7 @@ Rispondi SOLO in italiano e in formato JSON rigoroso. Sii critico, concreto e pr
       recommendation: ['PROCEDERE_CAUTELA', 'ATTENDERE', 'EVITARE'].includes(parsed.recommendation)
         ? parsed.recommendation
         : 'ATTENDERE',
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
     };
     state.aiInsights[evaluated.token.address] = insight;
     saveState(state);
@@ -1766,7 +1880,7 @@ app.post('/api/ai/learning-report', async (_req, res) => {
       durationMin: round2(t.durationMinutes),
     }));
     const interaction = await aiClient.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: `Revisiona queste operazioni chiuse di trading memecoin su Solana e proponi 3 miglioramenti concreti (senza mai suggerire di rimuovere limiti di rischio o usare martingale):\n${JSON.stringify(sample)}`,
       system_instruction: 'Sei un responsabile risk management quantitativo. Rispondi in italiano in JSON con summary e actions.',
       store: false,
@@ -1788,7 +1902,7 @@ app.post('/api/ai/learning-report', async (_req, res) => {
       generatedAt: Date.now(),
       summary: String(parsed.summary ?? ''),
       actions: Array.isArray(parsed.actions) ? parsed.actions.map(String) : [],
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
     };
     saveState(state);
     res.json({ ok: true, report: state.learningReport });

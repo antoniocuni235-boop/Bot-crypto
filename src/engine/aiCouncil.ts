@@ -9,6 +9,7 @@ import {
   Position,
   RiskConfig,
 } from './types';
+import { buildQuantum1000Report } from './quantum1000';
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -350,6 +351,17 @@ export function buildAiCouncilReport(params: {
     ])
   ).slice(0, 4);
 
+  const quantum = buildQuantum1000Report({
+    evaluated,
+    closedTrades,
+    positions,
+    config,
+    wallet,
+    ownerFlash,
+    flashLoanHistory,
+    now,
+  });
+
   return {
     generatedAt: now,
     cycleCount,
@@ -361,5 +373,6 @@ export function buildAiCouncilReport(params: {
     profitIdeas,
     geminiPlaybook: existingGeminiPlaybook,
     agents,
+    quantum1000Summary: quantum.report,
   };
 }

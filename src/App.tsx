@@ -14,6 +14,7 @@ import {
   AutoSignerStatus,
   BacktestResult,
   EvaluatedToken,
+  OneClickChecklistItem,
   PendingLiveOrder,
   PersistedSystemState,
   RiskConfig,
@@ -69,6 +70,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [oneClickChecklist, setOneClickChecklist] = useState<OneClickChecklistItem[] | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
@@ -349,24 +351,25 @@ export default function App() {
         }
       }
 
-      const res = await fetch('/api/control/start-all', { method: 'POST' });
+      const res = await fetch('/api/control/one-click-all', { method: 'POST' });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Impossibile avviare il sistema');
       setState(data.state);
       setMetrics(data.metrics);
       if (data.evaluatedTokens) setEvaluatedTokens(data.evaluatedTokens);
       if (data.autoSigner) setAutoSigner(data.autoSigner);
+      if (Array.isArray(data.checklist)) setOneClickChecklist(data.checklist);
 
       const scan = data.state?.ownerFlash?.scan;
       const flashSummary = scan
         ? scan.status === 'GO'
-          ? `Prestito Morpho GO (+€${scan.bestNetEur.toFixed(2)}) pronto per firma!`
+          ? `Prestito Morpho GO (+€${scan.bestNetEur.toFixed(2)}) pronto!`
           : `Prestiti Morpho attivi H24 (in attesa GO ≥€${data.state?.ownerFlash?.config.minProfitEur ?? 10})`
         : 'Prestiti Morpho attivi H24';
 
       notify(
         'ok',
-        `Tutto avviato: Bot Solana (${data.state.riskConfig.mode === 'live_assisted' ? 'Live' : 'Paper'}, max ${data.state.riskConfig.maxOpenPositions} pos.), ${data.state.aiCouncil?.agents?.length ?? 12} IA e ${flashSummary}.`
+        `Tutto avviato in 1 click: 1.000 IA + ${data.state.aiCouncil?.agents?.length ?? 12} strategist, Bot Solana (max ${data.state.riskConfig.maxOpenPositions} pos.) e ${flashSummary}.`
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Errore avvio unificato');
@@ -1041,6 +1044,7 @@ export default function App() {
                   setSelectedAiMint(mint);
                   setActiveTab('ai');
                 }}
+                oneClickChecklist={oneClickChecklist}
                 busyAction={busyAction}
               />
             )}

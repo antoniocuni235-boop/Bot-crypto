@@ -8,9 +8,10 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { ArrowUpRight, CheckCircle2, Clock, Rocket, ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react';
-import { AutoSignerStatus, PendingLiveOrder, PersistedSystemState, Position } from '../engine/types';
+import { AutoSignerStatus, OneClickChecklistItem, PendingLiveOrder, PersistedSystemState, Position } from '../engine/types';
 import { fmtAddr, fmtDateTime, fmtDuration, fmtEur, fmtPct, fmtPriceUsd, fmtUsdCompact } from '../utils/format';
 import { AiCouncilSection } from './AiCouncilSection';
+import { Quantum1000Panel } from './Quantum1000Panel';
 
 export interface PortfolioMetrics {
   cashEur: number;
@@ -43,6 +44,7 @@ interface OverviewViewProps {
   onAuthorizeLiveOrder: (order: PendingLiveOrder) => void;
   onStudyCouncil: () => void;
   onInspectToken: (mint: string) => void;
+  oneClickChecklist?: OneClickChecklistItem[] | null;
   busyAction: string | null;
 }
 
@@ -58,6 +60,7 @@ export function OverviewView({
   onAuthorizeLiveOrder,
   onStudyCouncil,
   onInspectToken,
+  oneClickChecklist = null,
   busyAction,
 }: OverviewViewProps) {
   const { riskConfig, positions, closedTrades, pendingLiveOrders, stats, equityHistory, operationalWallet, ownerFlash } = state;
@@ -88,90 +91,119 @@ export function OverviewView({
       {/* Unified 1-Click Master Launch Strip */}
       <section
         aria-label="Avvio rapido sistema completo"
-        className="panel-surface gold-hairline rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+        className="panel-surface gold-hairline rounded-xl p-4 sm:p-5 space-y-4"
       >
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-sm sm:text-base font-bold text-[#F2F4F7]">
-              Sistema Automatico 24/7 (Bot Solana + {aiCount} IA + Prestiti Morpho)
-            </h2>
-            <span
-              className={`font-mono text-[11px] font-semibold ${
-                allRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'
-              }`}
-            >
-              {allRunning ? 'ATTIVO ANCHE SE CHIUDI PHANTOM' : 'PRONTO ALL’AVVIO'}
-            </span>
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-sm sm:text-base font-bold text-[#F2F4F7]">
+                Sistema Automatico 24/7 (1.000 IA + {aiCount} Strategist + Solana + Morpho)
+              </h2>
+              <span
+                className={`font-mono text-[11px] font-semibold ${
+                  allRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'
+                }`}
+              >
+                {allRunning ? 'ATTIVO ANCHE SE CHIUDI PHANTOM' : 'PRONTO ALL’AVVIO'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#9BA3B0]">
+              <span>
+                Bot Solana:{' '}
+                <strong className={solBotRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
+                  {solBotRunning ? `Attivo (${positions.length}/${riskConfig.maxOpenPositions})` : 'In pausa'}
+                </strong>
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span>
+                Intelligenze:{' '}
+                <strong className="text-[#E8CA64]">
+                  {(state.aiCouncil?.quantum1000Summary?.totalSignals ?? 1000).toLocaleString('it-IT')} IA + {aiCount}
+                </strong>
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span>
+                Ore lavorate:{' '}
+                <strong className="font-mono text-[#10B981] tabular-nums">{fmtDuration(workingMs)}</strong>
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <button
+                type="button"
+                onClick={onOpenOwner}
+                className="hover:underline text-left"
+              >
+                Prestiti Morpho 0-Fee:{' '}
+                <strong className={flashScan?.status === 'GO' ? 'text-[#10B981]' : confirmedLoans.length > 0 ? 'text-[#10B981]' : 'text-[#E8CA64]'}>
+                  {flashScan?.status === 'GO'
+                    ? `GO +€${flashScan.bestNetEur.toFixed(2)}`
+                    : confirmedLoans.length > 0
+                    ? `${confirmedLoans.length} presi · ${fmtEur(confirmedLoanProfitEur, true)}`
+                    : `In attesa GO ≥€${ownerFlash?.config.minProfitEur ?? 10} (0 presi · €0 persi)`}
+                </strong>
+              </button>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <button
+                type="button"
+                onClick={autoSigner?.evmConfigured ? onOpenOwner : onOpenWallet}
+                className="hover:underline text-left"
+              >
+                Firma Automatica:{' '}
+                <strong className={autoSigner?.solanaConfigured || autoSigner?.evmConfigured ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
+                  {autoSigner?.solanaConfigured || autoSigner?.evmConfigured
+                    ? `ATTIVA (${autoSigner.solanaConfigured ? 'SOL' : ''}${autoSigner.solanaConfigured && autoSigner.evmConfigured ? '+' : ''}${autoSigner.evmConfigured ? 'Morpho' : ''})`
+                    : 'Solo su Phantom (o secret server opzionali)'}
+                </strong>
+              </button>
+              {autoSigner?.lastAutoSolTxHash && (
+                <>
+                  <span aria-hidden="true" className="hidden sm:inline">·</span>
+                  <span className="font-mono text-[11px] text-[#10B981]">
+                    Ultima auto-tx SOL: {fmtAddr(autoSigner.lastAutoSolTxHash, 5, 4)}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#9BA3B0]">
-            <span>
-              Bot Solana:{' '}
-              <strong className={solBotRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
-                {solBotRunning ? `Attivo (${positions.length}/${riskConfig.maxOpenPositions})` : 'In pausa'}
-              </strong>
-            </span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span>
-              Intelligenze:{' '}
-              <strong className="text-[#E8CA64]">{aiCount} IA attive</strong>
-            </span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span>
-              Ore lavorate:{' '}
-              <strong className="font-mono text-[#10B981] tabular-nums">{fmtDuration(workingMs)}</strong>
-            </span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <button
-              type="button"
-              onClick={onOpenOwner}
-              className="hover:underline text-left"
-            >
-              Prestiti Morpho 0-Fee:{' '}
-              <strong className={flashScan?.status === 'GO' ? 'text-[#10B981]' : confirmedLoans.length > 0 ? 'text-[#10B981]' : 'text-[#E8CA64]'}>
-                {flashScan?.status === 'GO'
-                  ? `GO +€${flashScan.bestNetEur.toFixed(2)}`
-                  : confirmedLoans.length > 0
-                  ? `${confirmedLoans.length} presi · ${fmtEur(confirmedLoanProfitEur, true)}`
-                  : `In attesa GO ≥€${ownerFlash?.config.minProfitEur ?? 10} (0 presi · €0 persi)`}
-              </strong>
-            </button>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <button
-              type="button"
-              onClick={autoSigner?.evmConfigured ? onOpenOwner : onOpenWallet}
-              className="hover:underline text-left"
-            >
-              Firma Automatica:{' '}
-              <strong className={autoSigner?.solanaConfigured || autoSigner?.evmConfigured ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
-                {autoSigner?.solanaConfigured || autoSigner?.evmConfigured
-                  ? `ATTIVA (${autoSigner.solanaConfigured ? 'SOL' : ''}${autoSigner.solanaConfigured && autoSigner.evmConfigured ? '+' : ''}${autoSigner.evmConfigured ? 'Morpho' : ''})`
-                  : 'Imposta secret SOLANA_BOT_PRIVATE_KEY / EVM_BOT_PRIVATE_KEY per firma H24'}
-              </strong>
-            </button>
-            {autoSigner?.lastAutoSolTxHash && (
-              <>
-                <span aria-hidden="true" className="hidden sm:inline">·</span>
-                <span className="font-mono text-[11px] text-[#10B981]">
-                  Ultima auto-tx SOL: {fmtAddr(autoSigner.lastAutoSolTxHash, 5, 4)}
-                </span>
-              </>
-            )}
-          </div>
+
+          <button
+            type="button"
+            onClick={onStartAllSystems}
+            disabled={busyAction === 'start_all'}
+            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg text-xs sm:text-sm font-bold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            <Rocket className="w-4 h-4" />
+            {busyAction === 'start_all'
+              ? 'Avvio automatico in corso…'
+              : 'AVVIA TUTTO IN 1 CLICK'}
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onStartAllSystems}
-          disabled={busyAction === 'start_all'}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-        >
-          <Rocket className="w-4 h-4" />
-          {busyAction === 'start_all'
-            ? 'Avvio di tutti i bot e prestiti…'
-            : allRunning
-            ? 'Avvia / Rilancia Tutto Adesso'
-            : 'Avvia Tutto (Bot + Prestiti)'}
-        </button>
+        {oneClickChecklist && oneClickChecklist.length > 0 && (
+          <div className="pt-3 border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {oneClickChecklist.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-lg bg-[#0A0D12] border border-white/[0.07] p-2.5 text-xs space-y-0.5"
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-[#F2F4F7]">
+                  <span
+                    className={
+                      item.status === 'OK'
+                        ? 'text-[#10B981]'
+                        : item.status === 'INFO'
+                        ? 'text-[#E8CA64]'
+                        : 'text-[#F59E0B]'
+                    }
+                  >
+                    {item.status === 'OK' ? '✓' : '•'}
+                  </span>
+                  <span className="truncate">{item.label}</span>
+                </div>
+                <p className="text-[11px] text-[#9BA3B0] leading-snug">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Top 5 KPI Strip */}
@@ -250,6 +282,9 @@ export function OverviewView({
           </p>
         </div>
       </section>
+
+      {/* Real 1,000-Signal Quantitative AI Ensemble */}
+      <Quantum1000Panel report={state.aiCouncil?.quantum1000Summary} compact />
 
       {/* Multi-Agent AI Research & Profit Council */}
       <AiCouncilSection

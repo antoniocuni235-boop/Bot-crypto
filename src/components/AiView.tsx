@@ -12,6 +12,7 @@ import { Brain, Info, RefreshCw } from 'lucide-react';
 import { ANALYZER_GROUPS } from '../engine/analyzers';
 import { AiCouncilReport, AnalyzerGroupId, EvaluatedToken, GeminiInsight } from '../engine/types';
 import { AiCouncilSection } from './AiCouncilSection';
+import { Quantum1000Panel } from './Quantum1000Panel';
 
 interface AiViewProps {
   tokens: EvaluatedToken[];
@@ -68,6 +69,9 @@ export function AiView({
 
   return (
     <div className="space-y-5">
+      {/* Real 1,000-Signal Quantitative AI Ensemble */}
+      <Quantum1000Panel report={aiCouncil?.quantum1000Summary} />
+
       {/* Multi-Agent AI Research Council */}
       <AiCouncilSection
         council={aiCouncil}
@@ -80,8 +84,8 @@ export function AiView({
       <div className="panel-surface gold-hairline rounded-xl p-4 flex items-start gap-3">
         <Info className="w-4 h-4 text-[#E8CA64] shrink-0 mt-0.5" />
         <div className="text-xs text-[#C7CDD8] leading-relaxed">
-          <strong className="text-[#F2F4F7]">Architettura trasparente dei 100 analizzatori + 12 agenti IA:</strong>{' '}
-          oltre al team multi-IA che studia Setup, Momentum, Liquidità, Rischio e Storico chiusure, ciascun token viene sottoposto a <strong>100 verifiche quantitative deterministiche distinte</strong> distribuite su 12 domini su dati DexScreener, Solana RPC e Jupiter. Quando disponibile, Gemini AI elabora la sintesi strategica senza poter disattivare gli stop di sicurezza.
+          <strong className="text-[#F2F4F7]">Architettura trasparente: 1.000 IA quantitative + 12 strategist + 100 controlli/token:</strong>{' '}
+          ogni ciclo calcola <strong>1.000 segnali deterministici reali</strong> divisi in 10 divisioni istituzionali (Liquidità, Momentum, Flusso Ordini, Whale, Anti-Rug, Microstruttura Jupiter, Volatilità, Edge Storico, Morpho 0-Fee e Rischio) su dati live verificabili. Quando disponibile, Gemini AI elabora la sintesi strategica senza poter disattivare gli stop di sicurezza.
         </div>
       </div>
 

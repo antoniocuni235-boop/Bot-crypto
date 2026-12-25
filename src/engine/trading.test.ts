@@ -10,6 +10,7 @@ import {
   getLiveSpendableEur,
 } from './risk';
 import { buildAiCouncilReport } from './aiCouncil';
+import { buildQuantum1000Report } from './quantum1000';
 import {
   ROBINHOOD_CHAIN_DEFAULTS,
   encodeExecuteFlashArbCalldata,
@@ -681,5 +682,76 @@ test('server auto-signer parses ephemeral bot keys safely, signs Solana Versione
     now: nowTs,
   });
   assert.equal(emptyGasGate.allowed, false);
+});
+
+test('quantum 1,000-signal real AI ensemble produces 1,000 distinct signals across 10 divisions and favors healthy markets over rug pools', () => {
+  const ctx = {
+    config: DEFAULT_RISK_CONFIG,
+    cashEur: 50,
+    dayStartEquityEur: 50,
+    currentEquityEur: 50,
+    openPositions: [],
+    emergencyStop: false,
+    consecutiveApiErrors: 0,
+  };
+  const good = evaluateTokenCandidate(makeHealthyToken(), ctx);
+  const rug = evaluateTokenCandidate(makeRugToken(), ctx);
+
+  const healthyRes = buildQuantum1000Report({
+    evaluated: [good],
+    closedTrades: [],
+    positions: [],
+    config: DEFAULT_RISK_CONFIG,
+    wallet: {
+      connectedAddress: '5HDs1111111111111111111111111111111111iMvJ',
+      walletRole: 'operational',
+      solBalance: 1.5,
+      solEurValue: 85,
+      tokenHoldings: [],
+      recentSignatures: [],
+      lastSyncedAt: Date.now(),
+      rpcSource: 'https://api.mainnet-beta.solana.com',
+      syncError: null,
+    },
+  });
+
+  const rugRes = buildQuantum1000Report({
+    evaluated: [rug],
+    closedTrades: [],
+    positions: [],
+    config: DEFAULT_RISK_CONFIG,
+    wallet: {
+      connectedAddress: null,
+      walletRole: 'operational',
+      solBalance: null,
+      solEurValue: null,
+      tokenHoldings: [],
+      recentSignatures: [],
+      lastSyncedAt: null,
+      rpcSource: 'https://api.mainnet-beta.solana.com',
+      syncError: null,
+    },
+  });
+
+  assert.equal(healthyRes.signals.length, 1000);
+  assert.equal(healthyRes.report.totalSignals, 1000);
+  assert.equal(healthyRes.report.divisions.length, 10);
+  const ids = new Set(healthyRes.signals.map((s) => s.id));
+  assert.equal(ids.size, 1000);
+  assert.equal(
+    healthyRes.report.approveCount + healthyRes.report.cautionCount + healthyRes.report.blockCount,
+    1000
+  );
+  for (const d of healthyRes.report.divisions) {
+    assert.equal(d.totalSignals, 100);
+    assert.equal(d.approveCount + d.cautionCount + d.blockCount, 100);
+  }
+  for (const s of healthyRes.signals) {
+    assert.ok(s.score >= 0 && s.score <= 100 && Number.isFinite(s.score));
+  }
+  assert.ok(
+    healthyRes.report.consensusScore > rugRes.report.consensusScore,
+    `Expected healthy (${healthyRes.report.consensusScore}) > rug (${rugRes.report.consensusScore})`
+  );
 });
 

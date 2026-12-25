@@ -382,6 +382,53 @@ export interface AiCouncilReport {
     updatedAt: number;
   } | null;
   agents: AiAgentBrief[];
+  quantum1000Summary?: Quantum1000Report;
+}
+
+export type QuantumSignalVote = 'APPROVA' | 'CAUTELA' | 'BLOCCA';
+
+export interface QuantumSignal {
+  id: string;
+  index: number;
+  divisionId: string;
+  divisionLabel: string;
+  name: string;
+  metricLabel: string;
+  score: number; // 0-100
+  vote: QuantumSignalVote;
+}
+
+export interface QuantumDivisionSummary {
+  id: string;
+  label: string;
+  description: string;
+  totalSignals: number;
+  approveCount: number;
+  cautionCount: number;
+  blockCount: number;
+  avgScore: number;
+  topFinding: string;
+}
+
+export interface Quantum1000Report {
+  generatedAt: number;
+  totalSignals: number;
+  approveCount: number;
+  cautionCount: number;
+  blockCount: number;
+  consensusScore: number; // 0-100
+  verdict: 'FAVOREVOLE' | 'SELETTIVO' | 'DIFENSIVO';
+  topDivision: string;
+  weakestDivision: string;
+  topOpportunitySymbol: string | null;
+  divisions: QuantumDivisionSummary[];
+}
+
+export interface OneClickChecklistItem {
+  id: string;
+  label: string;
+  detail: string;
+  status: 'OK' | 'ATTESA' | 'INFO';
 }
 
 export interface OwnerEvmConfig {
