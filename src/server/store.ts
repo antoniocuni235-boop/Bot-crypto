@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AuditLogEntry, PersistedSystemState } from '../engine/types';
 import { DEFAULT_RISK_CONFIG } from '../engine/risk';
+import { DEFAULT_OWNER_EVM_CONFIG } from '../engine/flashArb';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'phantom-hunter-state.json');
@@ -13,6 +14,7 @@ export function getTodayKey(): string {
 export function createInitialState(): PersistedSystemState {
   const now = Date.now();
   return {
+    stateVersion: 3,
     riskConfig: { ...DEFAULT_RISK_CONFIG },
     cashEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
     dayStartDate: getTodayKey(),
@@ -53,6 +55,10 @@ export function createInitialState(): PersistedSystemState {
       rpcSource: process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
       syncError: null,
     },
+    ownerFlash: {
+      config: { ...DEFAULT_OWNER_EVM_CONFIG },
+      scan: null,
+    },
     lastScanAt: null,
     lastScanOrigin: null,
     lastScanError: null,
@@ -88,14 +94,42 @@ export function loadState(): PersistedSystemState {
       const raw = fs.readFileSync(STATE_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<PersistedSystemState>;
       const initial = createInitialState();
-      return {
+      const merged: PersistedSystemState = {
         ...initial,
         ...parsed,
         riskConfig: { ...initial.riskConfig, ...(parsed.riskConfig ?? {}) },
         stats: { ...initial.stats, ...(parsed.stats ?? {}) },
         operationalWallet: { ...initial.operationalWallet, ...(parsed.operationalWallet ?? {}) },
+        ownerFlash: {
+          config: { ...DEFAULT_OWNER_EVM_CONFIG, ...(parsed.ownerFlash?.config ?? {}) },
+          scan: parsed.ownerFlash?.scan ?? null,
+        },
         verificationFlags: { ...initial.verificationFlags, ...(parsed.verificationFlags ?? {}) },
       };
+      if (parsed.stateVersion !== 3) {
+        const openInvested = merged.positions.reduce((s, p) => s + p.remainingCostBasisEur, 0);
+        const startCap = merged.riskConfig.startingCapitalEur;
+        merged.stateVersion = 3;
+        merged.riskConfig.maxOpenPositions = 20;
+        merged.riskConfig.dailyLossLimitPct = 0;
+        merged.closedTrades = [];
+        merged.aiCouncil = null;
+        merged.cashEur = Math.max(0, Math.round((startCap - openInvested) * 100) / 100);
+        merged.dayStartEquityEur = startCap;
+        merged.emergencyStop = false;
+        merged.emergencyStopReason = null;
+        merged.equityHistory = [
+          {
+            timestamp: Date.now(),
+            label: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+            equityEur: Math.round((merged.cashEur + openInvested) * 100) / 100,
+            realizedPnlEur: 0,
+            cashEur: merged.cashEur,
+          },
+        ];
+        saveState(merged);
+      }
+      return merged;
     }
   } catch (err) {
     console.error('[Store] Failed to load state, using fresh state:', err);

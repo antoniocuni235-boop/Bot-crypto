@@ -7,7 +7,7 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
-import { ArrowUpRight, CheckCircle2, Clock, ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Clock, Rocket, ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react';
 import { PendingLiveOrder, PersistedSystemState, Position } from '../engine/types';
 import { fmtDateTime, fmtEur, fmtPct, fmtPriceUsd, fmtUsdCompact } from '../utils/format';
 import { AiCouncilSection } from './AiCouncilSection';
@@ -36,6 +36,8 @@ interface OverviewViewProps {
   metrics: PortfolioMetrics;
   onManualSell: (positionId: string, fraction: number) => void;
   onOpenScanner: () => void;
+  onOpenOwner: () => void;
+  onStartAllSystems: () => void;
   onAuthorizeLiveOrder: (order: PendingLiveOrder) => void;
   onStudyCouncil: () => void;
   onInspectToken: (mint: string) => void;
@@ -47,12 +49,14 @@ export function OverviewView({
   metrics,
   onManualSell,
   onOpenScanner,
+  onOpenOwner,
+  onStartAllSystems,
   onAuthorizeLiveOrder,
   onStudyCouncil,
   onInspectToken,
   busyAction,
 }: OverviewViewProps) {
-  const { riskConfig, positions, closedTrades, pendingLiveOrders, stats, equityHistory, operationalWallet } = state;
+  const { riskConfig, positions, closedTrades, pendingLiveOrders, stats, equityHistory, operationalWallet, ownerFlash } = state;
   const activePending = pendingLiveOrders.filter((o) => o.status === 'AWAITING_SIGNATURE');
   const netPositive = metrics.totalNetPnlEur >= 0;
   const hasRealWallet = Boolean(operationalWallet.connectedAddress && operationalWallet.solBalance != null);
@@ -60,9 +64,76 @@ export function OverviewView({
   const realSolEur = operationalWallet.solEurValue ?? 0;
   const liveSpendableEur = Math.max(0, realSol - riskConfig.solGasReserve) * riskConfig.solEurRate;
   const realWalletTotalEur = realSolEur + (metrics.liveOpenValueEur ?? 0);
+  const solBotRunning = !state.emergencyStop && riskConfig.autoScannerEnabled && riskConfig.autoTradingEnabled;
+  const flashMonitorRunning = !state.emergencyStop && (ownerFlash?.config.autoMonitorEnabled !== false);
+  const flashScan = ownerFlash?.scan ?? null;
+  const allRunning = solBotRunning && flashMonitorRunning;
 
   return (
     <div className="space-y-6">
+      {/* Unified 1-Click Master Launch Strip */}
+      <section
+        aria-label="Avvio rapido sistema completo"
+        className="panel-surface gold-hairline rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+      >
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-sm sm:text-base font-bold text-[#F2F4F7]">
+              Sistema Automatico 24/7 (Bot Solana + 7 IA + Prestiti Morpho)
+            </h2>
+            <span
+              className={`font-mono text-[11px] font-semibold ${
+                allRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'
+              }`}
+            >
+              {allRunning ? 'TUTTI I BOT ATTIVI' : 'PRONTO ALL’AVVIO'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#9BA3B0]">
+            <span>
+              Bot Solana:{' '}
+              <strong className={solBotRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
+                {solBotRunning ? `Attivo (${positions.length}/${riskConfig.maxOpenPositions})` : 'In pausa'}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Intelligenze:{' '}
+              <strong className="text-[#E8CA64]">{state.aiCouncil?.agents?.length ?? 7} IA attive</strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={onOpenOwner}
+              className="hover:underline text-left"
+            >
+              Prestiti Morpho 0-Fee:{' '}
+              <strong className={flashScan?.status === 'GO' ? 'text-[#10B981]' : 'text-[#E8CA64]'}>
+                {flashScan
+                  ? flashScan.status === 'GO'
+                    ? `GO +€${flashScan.bestNetEur.toFixed(2)}`
+                    : `Attivo H24 (migliore €${flashScan.bestNetEur.toFixed(2)} · attesa ≥€${ownerFlash?.config.minProfitEur ?? 10})`
+                  : 'Attivo H24'}
+              </strong>
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onStartAllSystems}
+          disabled={busyAction === 'start_all'}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+        >
+          <Rocket className="w-4 h-4" />
+          {busyAction === 'start_all'
+            ? 'Avvio di tutti i bot e prestiti…'
+            : allRunning
+            ? 'Avvia / Rilancia Tutto Adesso'
+            : 'Avvia Tutto (Bot + Prestiti)'}
+        </button>
+      </section>
+
       {/* Top 5 KPI Strip */}
       <section aria-label="Riepilogo portafoglio" className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="panel-surface rounded-xl p-4">
@@ -109,7 +180,9 @@ export function OverviewView({
             {metrics.maxDrawdownPct.toFixed(1)}%
           </p>
           <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
-            Stop giornaliero: {metrics.dailyLossPct.toFixed(1)}% / {riskConfig.dailyLossLimitPct}%
+            {riskConfig.dailyLossLimitPct > 0
+              ? `Stop giornaliero: ${metrics.dailyLossPct.toFixed(1)}% / ${riskConfig.dailyLossLimitPct}%`
+              : 'Stop giornaliero: Disattivato (€5 tolto)'}
           </p>
         </div>
 

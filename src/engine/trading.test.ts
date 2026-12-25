@@ -10,6 +10,14 @@ import {
   getLiveSpendableEur,
 } from './risk';
 import { buildAiCouncilReport } from './aiCouncil';
+import {
+  ROBINHOOD_CHAIN_DEFAULTS,
+  encodeExecuteFlashArbCalldata,
+  encodeOwnerFlashDeployData,
+  encodeUniswapExactInputSingle,
+  evaluateCrossDexFlashArb,
+} from './flashArb';
+import { FLASH_ARB_BYTECODE } from './flashArbArtifact';
 import { evaluateAutoSellSignal, executePaperSell, openPaperPosition, refreshPositionMarket } from './positions';
 import { runStrategyBacktest } from './backtest';
 import { TokenCandidate } from './types';
@@ -142,7 +150,10 @@ test('healthy token passes safety and gets APPROVATO while rug token is SCARTATO
   assert.ok(rug.criticalRisks.length >= 3);
 });
 
-test('risk engine strictly enforces emergency stop, daily loss 5%, max €5 buy, and max 3 positions', () => {
+test('risk engine supports 20 max positions, dailyLossLimitPct 0 (€5 off), and explicit daily loss cap', () => {
+  assert.equal(DEFAULT_RISK_CONFIG.maxOpenPositions, 20);
+  assert.equal(DEFAULT_RISK_CONFIG.dailyLossLimitPct, 0);
+
   const stopped = checkGlobalRiskGates({
     config: DEFAULT_RISK_CONFIG,
     cashEur: 50,
@@ -154,8 +165,21 @@ test('risk engine strictly enforces emergency stop, daily loss 5%, max €5 buy,
   });
   assert.equal(stopped.allowed, false);
 
-  const dailyLoss = checkGlobalRiskGates({
+  // When dailyLossLimitPct is 0 (€5 cap removed), a -5.6% loss does NOT freeze the bot
+  const noDailyStop = checkGlobalRiskGates({
     config: DEFAULT_RISK_CONFIG,
+    cashEur: 44,
+    dayStartEquityEur: 50,
+    currentEquityEur: 44.5,
+    openPositions: [],
+    emergencyStop: false,
+    consecutiveApiErrors: 0,
+  });
+  assert.equal(noDailyStop.allowed, true);
+
+  // Explicit dailyLossLimitPct: 5 still enforces daily stop when configured
+  const explicitDailyLoss = checkGlobalRiskGates({
+    config: { ...DEFAULT_RISK_CONFIG, dailyLossLimitPct: 5 },
     cashEur: 47,
     dayStartEquityEur: 50,
     currentEquityEur: 47.2, // -5.6% loss
@@ -163,7 +187,7 @@ test('risk engine strictly enforces emergency stop, daily loss 5%, max €5 buy,
     emergencyStop: false,
     consecutiveApiErrors: 0,
   });
-  assert.equal(dailyLoss.allowed, false);
+  assert.equal(explicitDailyLoss.allowed, false);
 
   const sized = calculateSafeOrderSizeEur({
     config: DEFAULT_RISK_CONFIG,
@@ -352,8 +376,125 @@ test('adaptive wallet sizing and multi-agent AI council scale to real wallet bal
     geminiAvailable: true,
   });
 
-  assert.equal(report.agents.length, 6);
+  assert.equal(report.agents.length, 7);
   assert.equal(report.topSetup?.symbol, 'NOVA');
   assert.ok(report.agents.some((a) => a.id === 'allocator' && a.finding.includes('€205.00')));
+  assert.ok(report.agents.some((a) => a.id === 'flash_arbitrage'));
   assert.ok(report.profitIdeas.length >= 2);
+});
+
+test('Morpho 0-fee flash-loan optimizer rejects 10M on small Robinhood pools, picks optimal size, and gates GO >= €10', () => {
+  // Small Robinhood pools (~$45k-$55k liquidity): forcing 10M loses heavily due to slippage;
+  // small spread gives NO-GO (< €10) so user must NOT sign anything.
+  const shallowReport = evaluateCrossDexFlashArb({
+    pools: [
+      {
+        dexId: 'uniswap',
+        pairAddress: '0x1111111111111111111111111111111111111111',
+        tokenSymbol: 'WETH',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        quoteSymbol: 'USDG',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        priceUsd: 2500,
+        liquidityUsd: 48_000,
+        volume24hUsd: 120_000,
+      },
+      {
+        dexId: 'aero',
+        pairAddress: '0x2222222222222222222222222222222222222222',
+        tokenSymbol: 'WETH',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        quoteSymbol: 'USDG',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        priceUsd: 2515, // +0.6% raw spread, eaten by fees + impact -> negative/below €10
+        liquidityUsd: 52_000,
+        volume24hUsd: 95_000,
+      },
+    ],
+    minProfitEur: 10,
+    usdEurRate: 0.9337,
+    gasPriceGwei: 0.02,
+    ethPriceUsd: 2500,
+    morphoUsdgLiquidity: 63_800_000,
+  });
+
+  assert.equal(shallowReport.status, 'NO_GO');
+  assert.equal(shallowReport.opportunities.length, 1);
+  const shallowOpp = shallowReport.opportunities[0];
+  assert.ok(shallowOpp.forced10mNetEur < -100_000);
+  assert.ok(shallowOpp.optimalSizeUsdg <= 100_000);
+  assert.ok(shallowOpp.optimalNetEur < 10);
+
+  // Deep pools ($60M+ LP) with genuine 0.9% price gap: optimizer scales into multi-million Morpho flash loan -> GO >= €10
+  const deepReport = evaluateCrossDexFlashArb({
+    pools: [
+      {
+        dexId: 'uniswap',
+        pairAddress: '0x3333333333333333333333333333333333333333',
+        tokenSymbol: 'WETH',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        quoteSymbol: 'USDG',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        priceUsd: 2500,
+        liquidityUsd: 80_000_000,
+        volume24hUsd: 15_000_000,
+      },
+      {
+        dexId: 'ramses',
+        pairAddress: '0x4444444444444444444444444444444444444444',
+        tokenSymbol: 'WETH',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        quoteSymbol: 'USDG',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        priceUsd: 2590,
+        liquidityUsd: 80_000_000,
+        volume24hUsd: 12_000_000,
+      },
+    ],
+    minProfitEur: 10,
+    usdEurRate: 0.9337,
+    gasPriceGwei: 0.02,
+    ethPriceUsd: 2500,
+    morphoUsdgLiquidity: 63_800_000,
+  });
+
+  assert.equal(deepReport.status, 'GO');
+  assert.ok(deepReport.opportunities[0].optimalSizeUsdg >= 100_000);
+  assert.ok(deepReport.opportunities[0].optimalNetEur >= 10);
+
+  // Constructor ABI encoding for PhantomOwnerFlashArb deploy transaction
+  const deployData = encodeOwnerFlashDeployData(
+    FLASH_ARB_BYTECODE,
+    '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B',
+    ROBINHOOD_CHAIN_DEFAULTS.morphoAddress,
+    10_710_000n
+  );
+  assert.ok(deployData.startsWith(FLASH_ARB_BYTECODE.toLowerCase()));
+  assert.equal(deployData.length, FLASH_ARB_BYTECODE.length + 192);
+
+  // Uniswap SwapRouter02 exactInputSingle + executeFlashArb calldata encoding (solc-verified selectors)
+  const swapACall = encodeUniswapExactInputSingle({
+    tokenIn: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+    tokenOut: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+    fee: 3000,
+    recipient: '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B',
+    amountIn: 50_000_000_000n,
+    amountOutMinimum: 1n,
+  });
+  assert.ok(swapACall.startsWith('0x04e45aaf'));
+  assert.equal(swapACall.length, 10 + 7 * 64);
+
+  const flashExecCall = encodeExecuteFlashArbCalldata({
+    flashAsset: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+    flashAmount: 50_000_000_000n,
+    intermediateToken: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+    routerA: ROBINHOOD_CHAIN_DEFAULTS.uniswapRouterAddress,
+    routerB: ROBINHOOD_CHAIN_DEFAULTS.uniswapRouterAddress,
+    swapACalldata: swapACall,
+    swapBCalldata: swapACall,
+    minProfitOverride: 10_710_000n,
+  });
+  assert.ok(flashExecCall.startsWith('0x9cd3bccb'));
+  // Head offset for swapACalldata must be 0x100 (256 bytes = 8 slots)
+  assert.equal(flashExecCall.slice(10 + 5 * 64, 10 + 6 * 64), '0'.repeat(61) + '100');
 });

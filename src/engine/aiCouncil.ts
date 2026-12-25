@@ -4,6 +4,7 @@ import {
   ClosedTrade,
   EvaluatedToken,
   OperationalWalletState,
+  OwnerFlashState,
   Position,
   RiskConfig,
 } from './types';
@@ -23,6 +24,7 @@ export function buildAiCouncilReport(params: {
   positions: Position[];
   config: RiskConfig;
   wallet: OperationalWalletState;
+  ownerFlash?: OwnerFlashState | null;
   cycleCount: number;
   existingGeminiPlaybook?: AiCouncilReport['geminiPlaybook'];
   geminiAvailable?: boolean;
@@ -34,6 +36,7 @@ export function buildAiCouncilReport(params: {
     positions,
     config,
     wallet,
+    ownerFlash = null,
     cycleCount,
     existingGeminiPlaybook = null,
     geminiAvailable = false,
@@ -172,16 +175,41 @@ export function buildAiCouncilReport(params: {
   const allocator: AiAgentBrief = {
     id: 'allocator',
     name: 'IA Allocazione Capitale',
-    role: 'Gestione saldo reale & taglia anti-martingala',
+    role: 'Gestione SOL reale & 20 posizioni massime',
     status: 'ATTIVO',
     confidence: hasWallet ? 92 : 78,
     finding: hasWallet
-      ? `Wallet Phantom reale collegato: €${realEur.toFixed(2)} (${wallet.solBalance!.toFixed(4)} SOL) · spendibili €${spendableEur.toFixed(2)} oltre ${config.solGasReserve} SOL gas.`
-      : `Nessun wallet live collegato: taglia calibrata su conto Paper (€${config.startingCapitalEur.toFixed(2)}), max €${config.maxSingleBuyEur.toFixed(2)}/ordine.`,
+      ? `Wallet Phantom SOL collegato: €${realEur.toFixed(2)} (${wallet.solBalance!.toFixed(4)} SOL) · spendibili €${spendableEur.toFixed(2)} · max ${config.maxOpenPositions} posizioni.`
+      : `Conto SOL Paper (€${config.startingCapitalEur.toFixed(2)}), max €${config.maxSingleBuyEur.toFixed(2)}/ordine · fino a ${config.maxOpenPositions} posizioni aperte.`,
     profitIdea: hasWallet
-      ? `Dimensionamento proporzionale attivo: max €${config.maxSingleBuyEur.toFixed(2)} per trade su ${positions.length}/${config.maxOpenPositions} posizioni aperte.`
-      : `Collega Phantom per calibrare automaticamente ogni ingresso sul tuo saldo reale.`,
+      ? `Dimensionamento proporzionale attivo: max €${config.maxSingleBuyEur.toFixed(2)}/trade (${positions.length}/${config.maxOpenPositions} aperte), blocco €5 disattivato.`
+      : `Collega Phantom SOL per calibrare automaticamente ogni ingresso fino a ${config.maxOpenPositions} posizioni.`,
     updatedAt: now,
+  };
+
+  // 6. Morpho 0-Fee Flash Arbitrage & Multi-Chain Gas Strategist AI
+  const scan = ownerFlash?.scan ?? null;
+  const evmCfg = ownerFlash?.config ?? null;
+  const topArb = scan?.opportunities?.[0] ?? null;
+  const hasEthGas = (evmCfg?.ethBalance ?? 0) >= 0.0005;
+  const morphoLiqM = scan?.morphoUsdgLiquidity != null ? (scan.morphoUsdgLiquidity / 1_000_000).toFixed(1) : null;
+  const flashArbitrage: AiAgentBrief = {
+    id: 'flash_arbitrage',
+    name: 'IA Flash Morpho 0-Fee',
+    role: 'Robinhood Chain 4663 · prestiti 1k–10M USDG & guard ≥€10',
+    status: scan ? 'ATTIVO' : 'IN_STUDIO',
+    confidence: scan ? (scan.status === 'GO' ? 94 : 84) : 72,
+    finding: scan
+      ? topArb
+        ? `${scan.status === 'GO' ? 'GO TROVATO!' : 'NO-GO'} Miglior spread ${topArb.pairLabel}: €${topArb.optimalNetEur.toFixed(2)} a ${topArb.optimalSizeUsdg.toLocaleString('it-IT')} USDG (10M farebbe €${topArb.forced10mNetEur.toFixed(2)}).`
+        : `Morpho ${morphoLiqM ?? '—'}M USDG pronti · nessuna coppia profittevole ≥€${evmCfg?.minProfitEur ?? 10} adesso.`
+      : 'Pronta a scansionare pool Robinhood Chain (Uniswap, Aero, Ramses) e dimensionare prestiti Morpho.',
+    profitIdea: !hasEthGas && hasWallet
+      ? `Hai SOL su Solana (${wallet.solBalance?.toFixed(4)} SOL); per il contratto Morpho su Robinhood Chain serve anche ~0,003 ETH di gas.`
+      : scan?.status === 'GO'
+      ? `Firma 1 transazione in Phantom: Morpho presta al contratto, profitto ≥€${evmCfg?.minProfitEur ?? 10} inviato al tuo Phantom.`
+      : `Non firmare nulla sotto +€${evmCfg?.minProfitEur ?? 10}: su pool piccole 10M perde per slippage, il bot attende o scala 1k–100k.`,
+    updatedAt: scan?.scannedAt ?? now,
   };
 
   // 6. Gemini Lead Strategist Agent
@@ -231,13 +259,13 @@ export function buildAiCouncilReport(params: {
   return {
     generatedAt: now,
     cycleCount,
-    activeAgentsCount: existingGeminiPlaybook ? 6 : 5,
+    activeAgentsCount: existingGeminiPlaybook ? 7 : 6,
     analyzersPerToken: 100,
     marketRegime,
     topSetup,
     learnedPattern,
     profitIdeas,
     geminiPlaybook: existingGeminiPlaybook,
-    agents: [sentinel, velocity, microstructure, edgeMiner, allocator, geminiStrategist],
+    agents: [sentinel, velocity, microstructure, edgeMiner, allocator, flashArbitrage, geminiStrategist],
   };
 }

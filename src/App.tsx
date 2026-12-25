@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Brain,
+  Crown,
   LayoutDashboard,
   Radar,
+  Rocket,
   Shield,
   ShieldAlert,
-  ShieldCheck,
   Wallet,
 } from 'lucide-react';
 import {
@@ -22,15 +23,21 @@ import { AiView } from './components/AiView';
 import { WalletView } from './components/WalletView';
 import { LearningView } from './components/LearningView';
 import { SecurityView } from './components/SecurityView';
+import { OwnerDetailView } from './components/OwnerDetailView';
 import {
   connectPhantomWallet,
   disconnectPhantomWallet,
   getPhantomProvider,
   signAndSendJupiterSwap,
 } from './utils/phantom';
+import {
+  connectPhantomEvmWallet,
+  deployOwnerFlashContractFromPhantom,
+  executeOwnerFlashArbFromPhantom,
+} from './utils/phantomEvm';
 import { fmtAddr, fmtEur } from './utils/format';
 
-type TabId = 'overview' | 'scanner' | 'ai' | 'wallet' | 'learning' | 'security';
+type TabId = 'overview' | 'scanner' | 'ai' | 'wallet' | 'owner' | 'learning' | 'security';
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 
@@ -39,6 +46,7 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard 
   { id: 'scanner', label: 'Scanner', icon: Radar },
   { id: 'ai', label: 'AI 100', icon: Brain },
   { id: 'wallet', label: 'Portafoglio', icon: Wallet },
+  { id: 'owner', label: 'Dettaglio padrone', icon: Crown },
   { id: 'learning', label: 'Apprendimento', icon: Activity },
   { id: 'security', label: 'Sicurezza', icon: Shield },
 ];
@@ -293,20 +301,45 @@ export default function App() {
     }
   };
 
-  const handleActivateSafeMode = async () => {
-    setBusyAction('safe_mode');
+  const handleStartAllSystems = async () => {
+    setBusyAction('start_all');
     try {
-      const res = await fetch('/api/control/activate-safe-mode', { method: 'POST' });
+      // Optionally silent-sync SOL Phantom if user already trusted this origin in browser
+      if (!state?.operationalWallet.connectedAddress && getPhantomProvider()) {
+        try {
+          const silentPubkey = await connectPhantomWallet(true);
+          if (silentPubkey) {
+            await fetch('/api/wallet/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ address: silentPubkey, walletRole: 'operational' }),
+            });
+          }
+        } catch {
+          // Silent skip when not connected yet
+        }
+      }
+
+      const res = await fetch('/api/control/start-all', { method: 'POST' });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Impossibile attivare Avvio Sicuro AI');
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Impossibile avviare il sistema');
       setState(data.state);
       setMetrics(data.metrics);
+      if (data.evaluatedTokens) setEvaluatedTokens(data.evaluatedTokens);
+
+      const scan = data.state?.ownerFlash?.scan;
+      const flashSummary = scan
+        ? scan.status === 'GO'
+          ? `Prestito Morpho GO (+€${scan.bestNetEur.toFixed(2)}) pronto per 1 firma!`
+          : `Prestiti Morpho attivi H24 (miglior spread €${scan.bestNetEur.toFixed(2)}, attesa ≥€${data.state?.ownerFlash?.config.minProfitEur ?? 10})`
+        : 'Prestiti Morpho attivi H24';
+
       notify(
         'ok',
-        `Profilo Sicuro AI attivato: 6 agenti IA, scanner 24/7 e taglia max €${data.state.riskConfig.maxSingleBuyEur.toFixed(2)}/ordine.`
+        `Tutto avviato: Bot Solana (${data.state.riskConfig.mode === 'live_assisted' ? 'Live' : 'Paper'}, max ${data.state.riskConfig.maxOpenPositions} pos.), ${data.state.aiCouncil?.agents?.length ?? 7} IA e ${flashSummary}.`
       );
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'Errore attivazione Sicuro AI');
+      notify('err', err instanceof Error ? err.message : 'Errore avvio unificato');
     } finally {
       setBusyAction(null);
     }
@@ -323,8 +356,8 @@ export default function App() {
       notify(
         'ok',
         data.geminiWarning
-          ? `5 IA quantitative aggiornate (${data.geminiWarning}).`
-          : `Tutte le IA (${data.aiCouncil?.activeAgentsCount ?? 6} agenti) hanno completato lo studio su mercato e storico.`
+          ? `6 IA quantitative aggiornate (${data.geminiWarning}).`
+          : `Tutte le IA (${data.aiCouncil?.activeAgentsCount ?? 7} agenti) hanno completato lo studio su mercato e storico.`
       );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Errore studio multi-IA');
@@ -416,6 +449,162 @@ export default function App() {
       if (data.state) setState(data.state);
       if (data.metrics) setMetrics(data.metrics);
       notify('ok', 'Wallet disconnesso.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleVerifyOwnerState = async (payload: {
+    ownerAddress: string | null;
+    contractAddress: string | null;
+    minProfitEur: number;
+  }) => {
+    setBusyAction('owner_verify');
+    try {
+      const res = await fetch('/api/owner/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Errore verifica Robinhood Chain');
+      setState(data.state);
+      notify(
+        'ok',
+        data.status?.contractVerified
+          ? `Contratto verificato on-chain: solo il tuo indirizzo 0x è owner.`
+          : `Stato Robinhood Chain aggiornato (${data.status?.ethBalance != null ? `${data.status.ethBalance.toFixed(6)} ETH` : 'nessun gas ETH letto'}).`
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Errore verifica Robinhood Chain');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleConnectEvmPhantom = async () => {
+    setBusyAction('owner_evm');
+    try {
+      const evmAddress = await connectPhantomEvmWallet();
+      const res = await fetch('/api/owner/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ownerAddress: evmAddress,
+          contractAddress: state?.ownerFlash?.config.contractAddress ?? null,
+          minProfitEur: state?.ownerFlash?.config.minProfitEur ?? 10,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Errore verifica indirizzo EVM');
+      setState(data.state);
+      notify(
+        'ok',
+        `Phantom EVM collegato (${fmtAddr(evmAddress, 6, 4)}) · Gas Robinhood: ${data.status?.ethBalance != null ? `${data.status.ethBalance.toFixed(6)} ETH` : 'non letto'}.`
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Impossibile collegare Phantom EVM');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeployOwnerContract = async (ownerAddress: string, minProfitEur: number) => {
+    setBusyAction('owner_deploy');
+    try {
+      let effectiveOwner = ownerAddress;
+      if (!effectiveOwner) {
+        effectiveOwner = await connectPhantomEvmWallet();
+      }
+      const artRes = await fetch('/api/owner/artifact');
+      const art = await artRes.json();
+      if (!artRes.ok || !art.ok) throw new Error(art.error || 'Artifact contratto non disponibile');
+
+      const { txHash } = await deployOwnerFlashContractFromPhantom({
+        bytecodeHex: art.bytecode,
+        ownerAddress: effectiveOwner,
+        morphoAddress: art.defaults.morphoAddress,
+        minProfitEur,
+        usdEurRate: state?.riskConfig.usdEurRate ?? 0.9337,
+      });
+
+      notify('ok', `Deploy inviato su Robinhood Chain (${fmtAddr(txHash, 6, 4)}). Attendo conferma on-chain…`);
+
+      const confRes = await fetch('/api/owner/confirm-deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ txHash, ownerAddress: effectiveOwner }),
+      });
+      const conf = await confRes.json();
+      if (!confRes.ok || !conf.ok) throw new Error(conf.error || 'Errore verifica deploy');
+      if (conf.state) setState(conf.state);
+      notify(
+        'ok',
+        conf.pending
+          ? conf.message
+          : `Contratto proprietario deployato: ${fmtAddr(conf.contractAddress, 6, 4)} (solo tuo Phantom).`
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Deploy contratto annullato o fallito');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleScanRobinhood = async () => {
+    setBusyAction('owner_scan');
+    try {
+      const res = await fetch('/api/owner/scan', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Errore scansione Robinhood Chain');
+      if (data.state) setState(data.state);
+      const top = data.scan?.opportunities?.[0];
+      notify(
+        data.scan?.status === 'GO' ? 'ok' : 'err',
+        data.scan?.status === 'GO' && top
+          ? `GO TROVATO su ${top.pairLabel}: +€${top.optimalNetEur.toFixed(2)} stimato con prestito ${top.optimalSizeUsdg.toLocaleString('it-IT')} USDG!`
+          : `NO-GO: miglior spread attuale ${top ? `€${top.optimalNetEur.toFixed(2)}` : 'nessuno'} (sotto soglia +€${state?.ownerFlash?.config.minProfitEur ?? 10}). Non firmare.`
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Errore scansione Robinhood');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleExecuteOwnerFlashLoan = async (opportunityId?: string) => {
+    setBusyAction('owner_flash_exec');
+    try {
+      let ownerAddr = state?.ownerFlash?.config.ownerAddress ?? '';
+      if (!ownerAddr) {
+        ownerAddr = await connectPhantomEvmWallet();
+      }
+      const contractAddr = state?.ownerFlash?.config.contractAddress ?? '';
+      if (!contractAddr) {
+        setActiveTab('owner');
+        throw new Error('Deploya o collega prima il tuo contratto proprietario in "Dettaglio padrone".');
+      }
+
+      const prepRes = await fetch('/api/owner/prepare-flash-tx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ownerAddress: ownerAddr,
+          contractAddress: contractAddr,
+          opportunityId,
+        }),
+      });
+      const prep = await prepRes.json();
+      if (!prepRes.ok || !prep.ok) throw new Error(prep.error || 'Opportunità Flash Loan bloccata dal guard');
+
+      const { txHash } = await executeOwnerFlashArbFromPhantom({
+        ownerAddress: prep.from,
+        contractAddress: prep.to,
+        data: prep.data,
+      });
+      notify('ok', `Flash Loan Morpho firmato e inviato (${fmtAddr(txHash, 6, 4)})!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Esecuzione Flash Loan annullata o bloccata');
     } finally {
       setBusyAction(null);
     }
@@ -588,7 +777,7 @@ export default function App() {
           </button>
 
           {/* Zone 2: Concise single-line nav links (desktop) */}
-          <nav aria-label="Navigazione principale" className="hidden md:flex items-center gap-6 text-sm font-medium">
+          <nav aria-label="Navigazione principale" className="hidden md:flex items-center gap-4 lg:gap-6 text-xs lg:text-sm font-medium">
             {NAV_ITEMS.map((item) => (
               <button
                 key={item.id}
@@ -669,12 +858,18 @@ export default function App() {
                 </button>
 
                 <button
-                  onClick={() => void handleActivateSafeMode()}
-                  disabled={busyAction === 'safe_mode'}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#E8CA64] hover:bg-[#D4AF37] hover:text-[#07080A] transition-colors whitespace-nowrap disabled:opacity-50"
+                  onClick={() => void handleStartAllSystems()}
+                  disabled={busyAction === 'start_all'}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap disabled:opacity-50"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  {busyAction === 'safe_mode' ? 'Attivazione…' : 'Avvia Sicuro AI'}
+                  <Rocket className="w-3.5 h-3.5" />
+                  {busyAction === 'start_all'
+                    ? 'Avvio sistema…'
+                    : !state.emergencyStop &&
+                      state.riskConfig.autoTradingEnabled &&
+                      state.ownerFlash?.config.autoMonitorEnabled !== false
+                    ? 'Avvia Tutto · Attivo'
+                    : 'Avvia Tutto (Bot + Prestiti)'}
                 </button>
               </div>
 
@@ -698,6 +893,27 @@ export default function App() {
                 onRearm={() => void handleEmergencyStop(false)}
                 busy={busyAction === 'emergency'}
               />
+            )}
+
+            {state.ownerFlash?.scan?.status === 'GO' && state.ownerFlash.scan.opportunities[0] && (
+              <div className="rounded-xl border border-[#10B981]/50 bg-[#10B981]/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs min-w-0">
+                  <p className="font-semibold text-[#6EE7B7]">
+                    PRESTITO MORPHO GO TROVATO (+{fmtEur(state.ownerFlash.scan.opportunities[0].optimalNetEur)}) · {state.ownerFlash.scan.opportunities[0].pairLabel}
+                  </p>
+                  <p className="text-[#D1D5DB] mt-0.5 truncate">
+                    Prestito ottimale {state.ownerFlash.scan.opportunities[0].optimalSizeUsdg.toLocaleString('it-IT')} USDG (0% fee Morpho) pre-verificato.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleExecuteOwnerFlashLoan(state.ownerFlash?.scan?.opportunities[0]?.id)}
+                  disabled={busyAction === 'owner_flash_exec'}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-[#10B981] text-[#052016] hover:bg-[#34D399] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  {busyAction === 'owner_flash_exec' ? 'Simulazione…' : 'Firma Flash Loan GO'}
+                </button>
+              </div>
             )}
 
             {(() => {
@@ -743,6 +959,8 @@ export default function App() {
                 metrics={metrics}
                 onManualSell={(id, f) => void handleManualSell(id, f)}
                 onOpenScanner={() => setActiveTab('scanner')}
+                onOpenOwner={() => setActiveTab('owner')}
+                onStartAllSystems={() => void handleStartAllSystems()}
                 onAuthorizeLiveOrder={handleAuthorizeLiveOrder}
                 onStudyCouncil={() => void handleStudyCouncil()}
                 onInspectToken={(mint) => {
@@ -800,6 +1018,18 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'owner' && (
+              <OwnerDetailView
+                state={state}
+                onConnectEvmPhantom={() => void handleConnectEvmPhantom()}
+                onVerifyOwnerState={(payload) => void handleVerifyOwnerState(payload)}
+                onDeployContract={(owner, minEur) => void handleDeployOwnerContract(owner, minEur)}
+                onScanRobinhood={() => void handleScanRobinhood()}
+                onExecuteFlashLoan={(oppId) => void handleExecuteOwnerFlashLoan(oppId)}
+                busyAction={busyAction}
+              />
+            )}
+
             {activeTab === 'learning' && (
               <LearningView
                 state={state}
@@ -829,7 +1059,7 @@ export default function App() {
 
       {/* Quiet Desktop Footer */}
       <footer className="hidden md:block border-t border-white/[0.06] py-4 px-6 text-center text-xs text-[#6B7280]">
-        Phantom Hunter AI · Nessuna promessa di guadagni garantiti · I test live su Solana comportano rischio di perdita del capitale.
+        Phantom Hunter AI · Nessuna promessa di guadagni garantiti · I test live su Solana e Robinhood Chain comportano rischio operativo.
       </footer>
 
       {/* Responsive Android Bottom Tab Bar */}
@@ -837,7 +1067,7 @@ export default function App() {
         aria-label="Navigazione mobile"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0A0C10]/95 backdrop-blur-md border-t border-white/[0.1] pb-safe"
       >
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -851,7 +1081,13 @@ export default function App() {
               >
                 <Icon className="w-4 h-4" />
                 <span className="truncate max-w-full px-0.5">
-                  {item.id === 'learning' ? 'Analisi' : item.label}
+                  {item.id === 'overview'
+                    ? 'Home'
+                    : item.id === 'learning'
+                    ? 'Analisi'
+                    : item.id === 'owner'
+                    ? 'Padrone'
+                    : item.label}
                 </span>
               </button>
             );

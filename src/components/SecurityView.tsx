@@ -87,7 +87,7 @@ export function SecurityView({
     };
     setDraft((prev) => ({ ...prev, ...preset }));
     onSaveConfig(preset);
-    setSavedMsg('Profilo Sicuro Pro applicato: SL -10%, TP1 +20% (40%), Trailing +15%/7%, LP minima $30k, anti-crollo attivo.');
+    setSavedMsg('Profilo Sicuro Pro applicato: max 20 posizioni, blocco €5 disattivato, SL -10%, TP1 +20% (40%), Trailing +15%/7%, LP minima $30k.');
     setTimeout(() => setSavedMsg(null), 4500);
   };
 
@@ -172,7 +172,7 @@ export function SecurityView({
             {numField('Max singolo acquisto (€)', 'maxSingleBuyEur', 1)}
             {numField('Max posizioni aperte', 'maxOpenPositions', 1)}
             {numField('Riserva gas (SOL)', 'solGasReserve', 0.01)}
-            {numField('Limite perdita giorno (%)', 'dailyLossLimitPct', 0.5)}
+            {numField('Limite perdita giorno (% · 0 = off)', 'dailyLossLimitPct', 0.5)}
             {numField('Stop Loss (%)', 'stopLossPct', 1)}
             {numField('Take Profit 1 (%)', 'tp1Pct', 5)}
             {numField('Take Profit 2 (%)', 'tp2Pct', 5)}

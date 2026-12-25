@@ -10,9 +10,9 @@ import { runAllAnalyzers } from './analyzers';
 export const DEFAULT_RISK_CONFIG: RiskConfig = {
   startingCapitalEur: 50,
   maxSingleBuyEur: 5,
-  maxOpenPositions: 3,
+  maxOpenPositions: 20,
   solGasReserve: 0.05,
-  dailyLossLimitPct: 5,
+  dailyLossLimitPct: 0,
   stopLossPct: 10,
   tp1Pct: 20,
   tp1SellShare: 0.4,
@@ -128,7 +128,7 @@ export function checkGlobalRiskGates(ctx: RiskCheckContext): { allowed: boolean;
     reasons.push(`Blocco anomalie API: ${ctx.consecutiveApiErrors} errori consecutivi.`);
   }
   const dailyLossPct = computeDailyLossPct(ctx.dayStartEquityEur, ctx.currentEquityEur);
-  if (dailyLossPct >= ctx.config.dailyLossLimitPct) {
+  if (ctx.config.dailyLossLimitPct > 0 && dailyLossPct >= ctx.config.dailyLossLimitPct) {
     reasons.push(`Limite perdita giornaliera raggiunto (${dailyLossPct.toFixed(2)}% ≥ ${ctx.config.dailyLossLimitPct}%).`);
   }
   if (ctx.openPositions.length >= ctx.config.maxOpenPositions) {

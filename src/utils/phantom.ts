@@ -18,8 +18,16 @@ declare global {
   interface Window {
     phantom?: {
       solana?: PhantomProvider;
+      ethereum?: {
+        isPhantom?: boolean;
+        request: (args: { method: string; params?: unknown[] | object }) => Promise<unknown>;
+      };
     };
     solana?: PhantomProvider;
+    ethereum?: {
+      isPhantom?: boolean;
+      request: (args: { method: string; params?: unknown[] | object }) => Promise<unknown>;
+    };
   }
 }
 

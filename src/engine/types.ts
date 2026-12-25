@@ -334,7 +334,14 @@ export interface GeminiInsight {
 }
 
 export interface AiAgentBrief {
-  id: 'sentinel' | 'velocity' | 'microstructure' | 'edge_miner' | 'allocator' | 'gemini_strategist';
+  id:
+    | 'sentinel'
+    | 'velocity'
+    | 'microstructure'
+    | 'edge_miner'
+    | 'allocator'
+    | 'flash_arbitrage'
+    | 'gemini_strategist';
   name: string;
   role: string;
   status: 'ATTIVO' | 'IN_STUDIO' | 'STAND_BY';
@@ -371,7 +378,82 @@ export interface AiCouncilReport {
   agents: AiAgentBrief[];
 }
 
+export interface OwnerEvmConfig {
+  chainId: number;
+  chainName: string;
+  rpcUrl: string;
+  explorerUrl: string;
+  morphoAddress: string;
+  uniswapRouterAddress: string;
+  usdgAddress: string;
+  wethAddress: string;
+  ownerAddress: string | null;
+  contractAddress: string | null;
+  contractVerified: boolean;
+  contractOwnerOnChain: string | null;
+  ethBalance: number | null;
+  minProfitEur: number;
+  autoMonitorEnabled?: boolean;
+  lastCheckedAt: number | null;
+  checkError: string | null;
+}
+
+export interface FlashArbSizePoint {
+  sizeUsdg: number;
+  priceImpactPct: number;
+  dexFeesEur: number;
+  gasEur: number;
+  expectedNetEur: number;
+  verdict: 'GO' | 'NO_GO';
+}
+
+export interface FlashArbOpportunity {
+  id: string;
+  pairLabel: string;
+  tokenSymbol: string;
+  tokenAddress: string;
+  quoteSymbol?: string;
+  quoteAddress?: string;
+  dexBuy: string;
+  dexSell: string;
+  buyPriceUsd: number;
+  sellPriceUsd: number;
+  spreadPct: number;
+  poolBuyLiqUsd: number;
+  poolSellLiqUsd: number;
+  optimalSizeUsdg: number;
+  optimalNetEur: number;
+  forced10mNetEur: number;
+  priceImpactOptimalPct: number;
+  priceImpact10mPct: number;
+  gasCostEur: number;
+  sizeBreakdown: FlashArbSizePoint[];
+  goReady: boolean;
+  reason: string;
+}
+
+export interface FlashArbScanReport {
+  scannedAt: number;
+  chainId: number;
+  chainName: string;
+  morphoUsdgLiquidity: number | null;
+  gasPriceGwei: number | null;
+  ethPriceUsd: number;
+  estimatedTxGasEur: number;
+  bestNetEur: number;
+  status: 'GO' | 'NO_GO';
+  statusMessage: string;
+  opportunities: FlashArbOpportunity[];
+}
+
+export interface OwnerFlashState {
+  config: OwnerEvmConfig;
+  scan: FlashArbScanReport | null;
+}
+
 export interface PersistedSystemState {
+  stateVersion?: number;
+  lastMasterStartAt?: number | null;
   riskConfig: RiskConfig;
   cashEur: number;
   dayStartDate: string; // YYYY-MM-DD
@@ -385,6 +467,7 @@ export interface PersistedSystemState {
   equityHistory: EquityPoint[];
   auditLogs: AuditLogEntry[];
   operationalWallet: OperationalWalletState;
+  ownerFlash?: OwnerFlashState;
   lastScanAt: number | null;
   lastScanOrigin: 'live_dexscreener' | 'fallback_reference' | null;
   lastScanError: string | null;
