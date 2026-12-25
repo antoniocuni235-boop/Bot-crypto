@@ -5,8 +5,11 @@ import {
   DEFAULT_RISK_CONFIG,
   calculateSafeOrderSizeEur,
   checkGlobalRiskGates,
+  computeAdaptiveOrderMaxEur,
   evaluateTokenCandidate,
+  getLiveSpendableEur,
 } from './risk';
+import { buildAiCouncilReport } from './aiCouncil';
 import { evaluateAutoSellSignal, executePaperSell, openPaperPosition, refreshPositionMarket } from './positions';
 import { runStrategyBacktest } from './backtest';
 import { TokenCandidate } from './types';
@@ -264,4 +267,93 @@ test('safer entry & exit guards block falling knives, throttle drawdown sizing, 
   const surgeSig = evaluateAutoSellSignal(pos, DEFAULT_RISK_CONFIG, dumpTok);
   assert.equal(surgeSig.shouldSell, true);
   assert.equal(surgeSig.label, 'RUG_ALERT');
+
+  // Post-TP2 profit lock: once TP2 hit, pullback to +24% exits to preserve runner gains
+  const tp2Pos = refreshPositionMarket({ ...pos, tp1Hit: true, tp2Hit: true }, pos.entryPriceUsd * 1.24, pos.entryLiquidityUsd, DEFAULT_RISK_CONFIG, 4000);
+  const tp2LockSig = evaluateAutoSellSignal(tp2Pos, DEFAULT_RISK_CONFIG);
+  assert.equal(tp2LockSig.shouldSell, true);
+  assert.equal(tp2LockSig.label, 'TRAILING_STOP');
+
+  // Momentum-exhaustion Take Profit: at +14% when sellers overwhelm buyers, bank gain early
+  const gainPos = refreshPositionMarket(pos, pos.entryPriceUsd * 1.14, pos.entryLiquidityUsd, DEFAULT_RISK_CONFIG, 5000);
+  const coolingTok = { ...makeHealthyToken(), buys5m: 6, sells5m: 12, priceChange5m: -3.2 };
+  const exhaustSig = evaluateAutoSellSignal(gainPos, DEFAULT_RISK_CONFIG, coolingTok);
+  assert.equal(exhaustSig.shouldSell, true);
+  assert.equal(exhaustSig.label, 'TRAILING_STOP');
+});
+
+test('live_assisted mode protects 0.05 SOL gas reserve and sizes ~€50 operational bankroll safely', () => {
+  const lowSolCtx = {
+    config: { ...DEFAULT_RISK_CONFIG, mode: 'live_assisted' as const, solEurRate: 56.56 },
+    cashEur: 50,
+    dayStartEquityEur: 50,
+    currentEquityEur: 50,
+    openPositions: [],
+    emergencyStop: false,
+    consecutiveApiErrors: 0,
+    operationalSolBalance: 0.0107,
+  };
+  assert.equal(getLiveSpendableEur(lowSolCtx), 0);
+  const lowGate = checkGlobalRiskGates(lowSolCtx);
+  assert.equal(lowGate.allowed, false);
+  assert.ok(lowGate.reasons.some((r) => r.includes('Riserva SOL gas protetta')));
+
+  const fundedCtx = {
+    ...lowSolCtx,
+    operationalSolBalance: 0.95, // ~€53.7 total -> ~€50.9 spendable above 0.05 SOL reserve
+  };
+  const spendable = getLiveSpendableEur(fundedCtx);
+  assert.ok(spendable !== null && spendable > 45);
+  const fundedGate = checkGlobalRiskGates(fundedCtx);
+  assert.equal(fundedGate.allowed, true);
+  const liveSize = calculateSafeOrderSizeEur(fundedCtx, 88);
+  assert.ok(liveSize > 0 && liveSize <= 5);
+});
+
+test('adaptive wallet sizing and multi-agent AI council scale to real wallet balance and study setups', () => {
+  // €200 real wallet (~2.05 SOL @ €100/SOL, 0.05 gas reserve -> €200 spendable -> €20 max/trade)
+  const size200 = computeAdaptiveOrderMaxEur(2.05, 0.05, 100, 5);
+  assert.equal(size200, 20);
+
+  // €25 real wallet (~0.30 SOL @ €100/SOL, 0.05 gas -> €25 spendable -> €2.50 max/trade)
+  const size25 = computeAdaptiveOrderMaxEur(0.3, 0.05, 100, 5);
+  assert.equal(size25, 2.5);
+
+  // Multi-agent AI council evaluates live tokens + wallet + closed trades
+  const ctx = {
+    config: DEFAULT_RISK_CONFIG,
+    cashEur: 50,
+    dayStartEquityEur: 50,
+    currentEquityEur: 50,
+    openPositions: [],
+    emergencyStop: false,
+    consecutiveApiErrors: 0,
+  };
+  const good = evaluateTokenCandidate(makeHealthyToken(), ctx);
+  const rug = evaluateTokenCandidate(makeRugToken(), ctx);
+
+  const report = buildAiCouncilReport({
+    evaluated: [good, rug],
+    closedTrades: [],
+    positions: [],
+    config: { ...DEFAULT_RISK_CONFIG, maxSingleBuyEur: size200 },
+    wallet: {
+      connectedAddress: '5HDs1111111111111111111111111111111111iMvJ',
+      walletRole: 'operational',
+      solBalance: 2.05,
+      solEurValue: 205,
+      tokenHoldings: [],
+      recentSignatures: [],
+      lastSyncedAt: Date.now(),
+      rpcSource: 'https://api.mainnet-beta.solana.com',
+      syncError: null,
+    },
+    cycleCount: 3,
+    geminiAvailable: true,
+  });
+
+  assert.equal(report.agents.length, 6);
+  assert.equal(report.topSetup?.symbol, 'NOVA');
+  assert.ok(report.agents.some((a) => a.id === 'allocator' && a.finding.includes('€205.00')));
+  assert.ok(report.profitIdeas.length >= 2);
 });

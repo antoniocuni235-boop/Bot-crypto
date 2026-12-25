@@ -6,6 +6,7 @@ import {
   Radar,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Wallet,
 } from 'lucide-react';
 import {
@@ -292,6 +293,46 @@ export default function App() {
     }
   };
 
+  const handleActivateSafeMode = async () => {
+    setBusyAction('safe_mode');
+    try {
+      const res = await fetch('/api/control/activate-safe-mode', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Impossibile attivare Avvio Sicuro AI');
+      setState(data.state);
+      setMetrics(data.metrics);
+      notify(
+        'ok',
+        `Profilo Sicuro AI attivato: 6 agenti IA, scanner 24/7 e taglia max €${data.state.riskConfig.maxSingleBuyEur.toFixed(2)}/ordine.`
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Errore attivazione Sicuro AI');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleStudyCouncil = async () => {
+    setBusyAction('council');
+    try {
+      const res = await fetch('/api/ai/council-study', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Errore studio multi-IA');
+      setState(data.state);
+      if (data.metrics) setMetrics(data.metrics);
+      notify(
+        'ok',
+        data.geminiWarning
+          ? `5 IA quantitative aggiornate (${data.geminiWarning}).`
+          : `Tutte le IA (${data.aiCouncil?.activeAgentsCount ?? 6} agenti) hanno completato lo studio su mercato e storico.`
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Errore studio multi-IA');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleConnectPhantom = async (role: 'operational' | 'main_readonly' = 'operational') => {
     setWalletError(null);
     setBusyAction('wallet');
@@ -305,7 +346,8 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore lettura saldo RPC');
       setState(data.state);
-      notify('ok', `Phantom collegato: ${fmtAddr(pubkey)}`);
+      if (data.metrics) setMetrics(data.metrics);
+      notify('ok', `Phantom collegato: ${fmtAddr(pubkey)} (${data.wallet?.solBalance?.toFixed(4) ?? '0'} SOL)`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Impossibile collegare Phantom Wallet';
       setWalletError(msg);
@@ -327,7 +369,8 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore lettura saldo RPC');
       setState(data.state);
-      notify('ok', `Saldo on-chain letto (sola lettura): ${fmtAddr(address)}`);
+      if (data.metrics) setMetrics(data.metrics);
+      notify('ok', `Saldo on-chain letto (sola lettura): ${fmtAddr(address)} (${data.wallet?.solBalance?.toFixed(4) ?? '0'} SOL)`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Impossibile leggere il saldo RPC';
       setWalletError(msg);
@@ -353,6 +396,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore sincronizzazione');
       setState(data.state);
+      if (data.metrics) setMetrics(data.metrics);
       notify('ok', 'Saldo e storico RPC aggiornati.');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Errore RPC';
@@ -370,6 +414,7 @@ export default function App() {
       const res = await fetch('/api/wallet/disconnect', { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
+      if (data.metrics) setMetrics(data.metrics);
       notify('ok', 'Wallet disconnesso.');
     } finally {
       setBusyAction(null);
@@ -384,6 +429,7 @@ export default function App() {
     side: 'BUY' | 'SELL';
     orderId?: string;
     slippageBps?: number;
+    amountEur?: number;
   }) => {
     if (!state?.operationalWallet.connectedAddress) {
       setActiveTab('wallet');
@@ -414,10 +460,17 @@ export default function App() {
       const confRes = await fetch('/api/solana/confirm-tx', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ signature: sig, orderId: params.orderId, side: params.side }),
+        body: JSON.stringify({
+          signature: sig,
+          orderId: params.orderId,
+          side: params.side,
+          tokenAddress: params.side === 'BUY' ? params.outputMint : params.inputMint,
+          amountEur: params.amountEur,
+        }),
       });
       const conf = await confRes.json();
       if (conf.state) setState(conf.state);
+      if (conf.metrics) setMetrics(conf.metrics);
       notify(
         conf.confirmed ? 'ok' : 'err',
         conf.confirmed
@@ -432,10 +485,9 @@ export default function App() {
   };
 
   const handleLiveSwapBuy = (evaluated: EvaluatedToken) => {
+    const orderEur = Math.min(state?.riskConfig.maxSingleBuyEur ?? 5, evaluated.suggestedSizeEur || 5);
     const lamports = Math.round(
-      (Math.min(state?.riskConfig.maxSingleBuyEur ?? 5, evaluated.suggestedSizeEur || 5) /
-        Math.max(state?.riskConfig.solEurRate ?? 145, 1)) *
-        1e9
+      (orderEur / Math.max(state?.riskConfig.solEurRate ?? 145, 1)) * 1e9
     );
     void executeAuthorizedJupiterSwap({
       inputMint: SOL_MINT,
@@ -443,6 +495,7 @@ export default function App() {
       amountAtomic: String(Math.max(1000000, lamports)),
       symbol: evaluated.token.symbol,
       side: 'BUY',
+      amountEur: orderEur,
     });
   };
 
@@ -450,11 +503,12 @@ export default function App() {
     void executeAuthorizedJupiterSwap({
       inputMint: order.side === 'BUY' ? SOL_MINT : order.tokenAddress,
       outputMint: order.side === 'BUY' ? order.tokenAddress : SOL_MINT,
-      amountAtomic: order.amountLamports ?? '35000000',
+      amountAtomic: order.side === 'SELL' ? (order.amountLamports ?? 'AUTO') : (order.amountLamports ?? '35000000'),
       symbol: order.symbol,
       side: order.side,
       orderId: order.id,
       slippageBps: order.slippageBps,
+      amountEur: order.amountEur,
     });
   };
 
@@ -613,6 +667,15 @@ export default function App() {
                 >
                   Auto-Buy: {state.riskConfig.autoTradingEnabled && !state.emergencyStop ? 'Attivo' : 'Pausa'}
                 </button>
+
+                <button
+                  onClick={() => void handleActivateSafeMode()}
+                  disabled={busyAction === 'safe_mode'}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#E8CA64] hover:bg-[#D4AF37] hover:text-[#07080A] transition-colors whitespace-nowrap disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {busyAction === 'safe_mode' ? 'Attivazione…' : 'Avvia Sicuro AI'}
+                </button>
               </div>
 
               <button
@@ -637,6 +700,30 @@ export default function App() {
               />
             )}
 
+            {(() => {
+              const awaiting = state.pendingLiveOrders.filter((o) => o.status === 'AWAITING_SIGNATURE');
+              if (awaiting.length === 0) return null;
+              const nextOrder = awaiting.find((o) => o.side === 'SELL') ?? awaiting[0];
+              return (
+                <div className="rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs min-w-0">
+                    <p className="font-semibold text-[#E8CA64]">
+                      {nextOrder.side === 'SELL' ? 'Uscita / Take Profit pronto per firma Phantom' : 'Opportunità Live pronta per firma Phantom'}: {nextOrder.symbol} ({fmtEur(nextOrder.amountEur)})
+                    </p>
+                    <p className="text-[#D1D5DB] mt-0.5 truncate">{nextOrder.reason}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleAuthorizeLiveOrder(nextOrder)}
+                    disabled={busyAction === nextOrder.id}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                  >
+                    {busyAction === nextOrder.id ? 'Preparazione…' : nextOrder.side === 'SELL' ? 'Chiudi in Phantom' : 'Firma in Phantom'}
+                  </button>
+                </div>
+              );
+            })()}
+
             {toast && (
               <div
                 role="status"
@@ -657,6 +744,11 @@ export default function App() {
                 onManualSell={(id, f) => void handleManualSell(id, f)}
                 onOpenScanner={() => setActiveTab('scanner')}
                 onAuthorizeLiveOrder={handleAuthorizeLiveOrder}
+                onStudyCouncil={() => void handleStudyCouncil()}
+                onInspectToken={(mint) => {
+                  setSelectedAiMint(mint);
+                  setActiveTab('ai');
+                }}
                 busyAction={busyAction}
               />
             )}
@@ -686,6 +778,9 @@ export default function App() {
                 loadingDetail={loadingAiDetail}
                 onSelectMint={setSelectedAiMint}
                 aiInsights={state.aiInsights}
+                aiCouncil={state.aiCouncil}
+                onStudyCouncil={() => void handleStudyCouncil()}
+                studyingCouncil={busyAction === 'council'}
                 geminiAvailable={geminiAvailable}
                 onRequestGemini={(mint) => void handleRequestGeminiToken(mint)}
                 geminiBusy={busyAction === 'gemini'}

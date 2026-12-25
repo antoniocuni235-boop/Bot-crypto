@@ -10,11 +10,14 @@ import {
 import { ArrowUpRight, CheckCircle2, Clock, ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react';
 import { PendingLiveOrder, PersistedSystemState, Position } from '../engine/types';
 import { fmtDateTime, fmtEur, fmtPct, fmtPriceUsd, fmtUsdCompact } from '../utils/format';
+import { AiCouncilSection } from './AiCouncilSection';
 
 export interface PortfolioMetrics {
   cashEur: number;
   investedEur: number;
   openValueEur: number;
+  liveInvestedEur?: number;
+  liveOpenValueEur?: number;
   equityEur: number;
   realizedPnlEur: number;
   unrealizedPnlEur: number;
@@ -34,6 +37,8 @@ interface OverviewViewProps {
   onManualSell: (positionId: string, fraction: number) => void;
   onOpenScanner: () => void;
   onAuthorizeLiveOrder: (order: PendingLiveOrder) => void;
+  onStudyCouncil: () => void;
+  onInspectToken: (mint: string) => void;
   busyAction: string | null;
 }
 
@@ -43,23 +48,34 @@ export function OverviewView({
   onManualSell,
   onOpenScanner,
   onAuthorizeLiveOrder,
+  onStudyCouncil,
+  onInspectToken,
   busyAction,
 }: OverviewViewProps) {
-  const { riskConfig, positions, closedTrades, pendingLiveOrders, stats, equityHistory } = state;
+  const { riskConfig, positions, closedTrades, pendingLiveOrders, stats, equityHistory, operationalWallet } = state;
   const activePending = pendingLiveOrders.filter((o) => o.status === 'AWAITING_SIGNATURE');
   const netPositive = metrics.totalNetPnlEur >= 0;
+  const hasRealWallet = Boolean(operationalWallet.connectedAddress && operationalWallet.solBalance != null);
+  const realSol = operationalWallet.solBalance ?? 0;
+  const realSolEur = operationalWallet.solEurValue ?? 0;
+  const liveSpendableEur = Math.max(0, realSol - riskConfig.solGasReserve) * riskConfig.solEurRate;
+  const realWalletTotalEur = realSolEur + (metrics.liveOpenValueEur ?? 0);
 
   return (
     <div className="space-y-6">
       {/* Top 5 KPI Strip */}
       <section aria-label="Riepilogo portafoglio" className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Equity totale</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#F2F4F7]">
-            {fmtEur(metrics.equityEur)}
+          <p className="text-xs text-[#9BA3B0]">
+            {hasRealWallet ? 'Saldo Phantom reale' : 'Equity Paper (demo)'}
+          </p>
+          <p className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${hasRealWallet ? 'text-[#E8CA64]' : 'text-[#F2F4F7]'}`}>
+            {hasRealWallet ? fmtEur(realWalletTotalEur) : fmtEur(metrics.equityEur)}
           </p>
           <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
-            Disp. {fmtEur(metrics.cashEur)} · Inv. {fmtEur(metrics.investedEur)}
+            {hasRealWallet
+              ? `${realSol.toFixed(4)} SOL · Spend. ${fmtEur(liveSpendableEur)}`
+              : `Disp. ${fmtEur(metrics.cashEur)} · Inv. ${fmtEur(metrics.investedEur)}`}
           </p>
         </div>
 
@@ -107,6 +123,15 @@ export function OverviewView({
           </p>
         </div>
       </section>
+
+      {/* Multi-Agent AI Research & Profit Council */}
+      <AiCouncilSection
+        council={state.aiCouncil}
+        onStudyNow={onStudyCouncil}
+        onInspectToken={onInspectToken}
+        busy={busyAction === 'council'}
+        compact
+      />
 
       {/* Pending Live Phantom Signatures (when in Live Assisted mode) */}
       {activePending.length > 0 && (
@@ -223,9 +248,19 @@ export function OverviewView({
 
             <dl className="mt-4 divide-y divide-white/[0.06] text-xs">
               <div className="py-2 flex items-center justify-between gap-2">
-                <dt className="text-[#9BA3B0]">Capitale sperimentale</dt>
-                <dd className="font-mono tabular-nums text-[#F2F4F7]">{fmtEur(riskConfig.startingCapitalEur)}</dd>
+                <dt className="text-[#9BA3B0]">
+                  {hasRealWallet ? 'Saldo Phantom collegato' : 'Capitale Paper (demo)'}
+                </dt>
+                <dd className="font-mono tabular-nums text-[#F2F4F7]">
+                  {hasRealWallet ? `${fmtEur(realSolEur)} (${realSol.toFixed(4)} SOL)` : fmtEur(riskConfig.startingCapitalEur)}
+                </dd>
               </div>
+              {hasRealWallet && riskConfig.mode === 'paper' && (
+                <div className="py-2 flex items-center justify-between gap-2">
+                  <dt className="text-[#9BA3B0]">Equity Paper (test)</dt>
+                  <dd className="font-mono tabular-nums text-[#9BA3B0]">{fmtEur(metrics.equityEur)}</dd>
+                </div>
+              )}
               <div className="py-2 flex items-center justify-between gap-2">
                 <dt className="text-[#9BA3B0]">Max singolo acquisto</dt>
                 <dd className="font-mono tabular-nums text-[#E8CA64]">{fmtEur(riskConfig.maxSingleBuyEur)}</dd>
@@ -314,6 +349,7 @@ export function OverviewView({
                   <PositionRow
                     key={pos.id}
                     pos={pos}
+                    stopLossPct={riskConfig.stopLossPct}
                     onManualSell={onManualSell}
                     busy={busyAction === pos.id}
                   />
@@ -383,10 +419,12 @@ export function OverviewView({
 
 function PositionRow({
   pos,
+  stopLossPct,
   onManualSell,
   busy,
 }: {
   pos: Position;
+  stopLossPct: number;
   onManualSell: (id: string, fraction: number) => void;
   busy: boolean;
 }) {
@@ -428,7 +466,15 @@ function PositionRow({
             </span>
           )}
           <span aria-hidden="true">·</span>
-          <span>{pos.trailingActive ? 'Trailing attivo' : 'SL -15%'}</span>
+          <span>
+            {pos.tp2Hit
+              ? 'Stop +25%'
+              : pos.trailingActive
+              ? 'Trailing attivo'
+              : pos.tp1Hit
+              ? 'Stop +2%'
+              : `SL -${stopLossPct}%`}
+          </span>
         </div>
       </td>
       <td className="py-3 pl-3 text-right">

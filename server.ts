@@ -13,9 +13,11 @@ import {
 import {
   calculateSafeOrderSizeEur,
   checkGlobalRiskGates,
+  computeAdaptiveOrderMaxEur,
   computeDailyLossPct,
   evaluateTokenCandidate,
 } from './src/engine/risk';
+import { buildAiCouncilReport } from './src/engine/aiCouncil';
 import {
   evaluateAutoSellSignal,
   executePaperSell,
@@ -53,8 +55,12 @@ let latestEvaluated: EvaluatedToken[] = [];
 let scanInFlight = false;
 
 function computePortfolioMetrics() {
-  const openValueEur = state.positions.reduce((sum, p) => sum + p.remainingCostBasisEur + p.unrealizedPnlEur, 0);
-  const investedEur = state.positions.reduce((sum, p) => sum + p.remainingCostBasisEur, 0);
+  const paperOpen = state.positions.filter((p) => p.mode !== 'live_assisted');
+  const liveOpen = state.positions.filter((p) => p.mode === 'live_assisted');
+  const openValueEur = paperOpen.reduce((sum, p) => sum + p.remainingCostBasisEur + p.unrealizedPnlEur, 0);
+  const investedEur = paperOpen.reduce((sum, p) => sum + p.remainingCostBasisEur, 0);
+  const liveOpenValueEur = liveOpen.reduce((sum, p) => sum + p.remainingCostBasisEur + p.unrealizedPnlEur, 0);
+  const liveInvestedEur = liveOpen.reduce((sum, p) => sum + p.remainingCostBasisEur, 0);
   const equityEur = Math.max(0, state.cashEur + openValueEur);
   const realizedPnlEur = state.closedTrades.reduce((s, t) => s + t.netPnlEur, 0);
   const unrealizedPnlEur = state.positions.reduce((s, p) => s + p.unrealizedPnlEur, 0);
@@ -83,6 +89,8 @@ function computePortfolioMetrics() {
     cashEur: round2(state.cashEur),
     investedEur: round2(investedEur),
     openValueEur: round2(openValueEur),
+    liveInvestedEur: round2(liveInvestedEur),
+    liveOpenValueEur: round2(liveOpenValueEur),
     equityEur: round2(equityEur),
     realizedPnlEur: round2(realizedPnlEur),
     unrealizedPnlEur: round2(unrealizedPnlEur),
@@ -140,6 +148,108 @@ function getRiskCtx() {
   };
 }
 
+let geminiCouncilInFlight = false;
+async function refreshAiCouncil(forceGemini = false): Promise<string | null> {
+  const existingPlaybook = state.aiCouncil?.geminiPlaybook ?? null;
+  state.aiCouncil = buildAiCouncilReport({
+    evaluated: latestEvaluated,
+    closedTrades: state.closedTrades,
+    positions: state.positions,
+    config: state.riskConfig,
+    wallet: state.operationalWallet,
+    cycleCount: state.stats.scanCycles,
+    existingGeminiPlaybook: existingPlaybook,
+    geminiAvailable: Boolean(aiClient),
+  });
+
+  const staleMs = Date.now() - (existingPlaybook?.updatedAt ?? 0);
+  const shouldCallGemini =
+    Boolean(aiClient) &&
+    !geminiCouncilInFlight &&
+    latestEvaluated.length > 0 &&
+    (forceGemini || !existingPlaybook || staleMs > 180_000);
+
+  if (!shouldCallGemini || !aiClient) {
+    return null;
+  }
+
+  geminiCouncilInFlight = true;
+  try {
+    const topCandidates = latestEvaluated.slice(0, 5).map((e) => ({
+      symbol: e.token.symbol,
+      dex: e.token.dexId,
+      verdict: e.verdict,
+      safety: e.safetyScore,
+      opp: e.opportunityScore,
+      lpUsd: Math.round(e.token.liquidityUsd),
+      chg5m: round2(e.token.priceChange5m),
+      chg1h: round2(e.token.priceChange1h),
+      buys1h: e.token.buys1h,
+      sells1h: e.token.sells1h,
+      sellable: e.token.jupiter?.sellable ?? null,
+    }));
+    const recentClosed = state.closedTrades.slice(0, 12).map((t) => ({
+      symbol: t.symbol,
+      netEur: round2(t.netPnlEur),
+      netPct: round2(t.netPnlPct),
+      exit: t.exitReason,
+      safety: t.safetyScoreAtEntry,
+      opp: t.opportunityScoreAtEntry,
+      lpUsd: Math.round(t.entryIndicators.liquidityUsd),
+    }));
+
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: `Studia questi dati reali Solana (migliori candidati attuali + storico trade chiusi) e formula un piano operativo prudente per massimizzare il rapporto rendimento/rischio rispettando rigorosamente stop-loss, riserva gas e controlli anti-rug:
+Wallet reale collegato: ${state.operationalWallet.connectedAddress ? `€${(state.operationalWallet.solEurValue ?? 0).toFixed(2)} (${state.operationalWallet.solBalance?.toFixed(4)} SOL)` : 'non collegato (Paper Trading)'}
+Max singolo acquisto attuale: €${state.riskConfig.maxSingleBuyEur.toFixed(2)}
+Top candidati: ${JSON.stringify(topCandidates)}
+Storico chiusure: ${JSON.stringify(recentClosed)}`,
+      system_instruction: 'Sei il capo stratega di un team di analisti quantitativi Solana. Rispondi SOLO in italiano e in JSON rigoroso. Sii concreto sui setup migliori da cercare e sui pattern perdenti da evitare, senza mai promettere guadagni garantiti.',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            summary: { type: 'string' },
+            bestEdge: { type: 'string' },
+            adjustments: { type: 'array', items: { type: 'string' } },
+            caution: { type: 'string' },
+          },
+          required: ['summary', 'bestEdge', 'adjustments', 'caution'],
+        },
+      },
+    });
+    const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
+    const playbook = {
+      summary: String(parsed.summary ?? ''),
+      bestEdge: String(parsed.bestEdge ?? ''),
+      adjustments: Array.isArray(parsed.adjustments) ? parsed.adjustments.map(String).slice(0, 3) : [],
+      caution: String(parsed.caution ?? ''),
+      model: 'gemini-helium',
+      updatedAt: Date.now(),
+    };
+    state.aiCouncil = buildAiCouncilReport({
+      evaluated: latestEvaluated,
+      closedTrades: state.closedTrades,
+      positions: state.positions,
+      config: state.riskConfig,
+      wallet: state.operationalWallet,
+      cycleCount: state.stats.scanCycles,
+      existingGeminiPlaybook: playbook,
+      geminiAvailable: true,
+    });
+    saveState(state);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : 'Errore sintesi Gemini AI';
+  } finally {
+    geminiCouncilInFlight = false;
+  }
+}
+
 async function runScanCycle(reason = 'auto'): Promise<{
   evaluated: EvaluatedToken[];
   origin: 'live_dexscreener' | 'fallback_reference';
@@ -181,10 +291,10 @@ async function runScanCycle(reason = 'auto'): Promise<{
       }
     }
 
-    // Enrich top 4 live candidates with real Solana RPC + Jupiter round-trip quotes
+    // Enrich top 8 live candidates with real Solana RPC + Jupiter round-trip quotes
     const enrichedTokens: TokenCandidate[] = [...discovery.tokens];
     if (discovery.origin === 'live_dexscreener') {
-      const topToVerify = enrichedTokens.slice(0, 4);
+      const topToVerify = enrichedTokens.slice(0, 8);
       await Promise.allSettled(
         topToVerify.map(async (tok, idx) => {
           const [onChain, jup] = await Promise.all([
@@ -194,6 +304,16 @@ async function runScanCycle(reason = 'auto'): Promise<{
           enrichedTokens[idx] = { ...tok, onChain, jupiter: jup };
         })
       );
+    }
+
+    // Periodically refresh connected Phantom operational wallet balance on-chain
+    if (state.operationalWallet.connectedAddress && state.stats.scanCycles % 2 === 1) {
+      try {
+        const synced = await syncWalletOnChain(state.operationalWallet.connectedAddress, state.riskConfig.solEurRate);
+        state.operationalWallet = { ...state.operationalWallet, ...synced };
+      } catch {
+        // Keep last known balance on transient RPC rate-limit
+      }
     }
 
     // Evaluate all candidates across all 100 analyzers
@@ -266,6 +386,7 @@ async function runScanCycle(reason = 'auto'): Promise<{
               name: pos.name,
               side: 'SELL',
               amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
+              fractionToSell: sellSignal.fractionToSell,
               expectedPriceUsd: updated.currentPriceUsd,
               slippageBps: state.riskConfig.maxSlippageBps,
               safetyScore: updated.safetyScoreAtEntry,
@@ -313,9 +434,25 @@ async function runScanCycle(reason = 'auto'): Promise<{
           return !recentLoss;
         });
         if (candidatesToBuy.length > 0) {
-          const top = candidatesToBuy[0];
+          let top = candidatesToBuy[0];
+          // Guarantee real Solana RPC + Jupiter verification before executing or queuing any auto-buy
+          if (!top.token.onChain || !top.token.jupiter) {
+            const [onChain, jup] = await Promise.all([
+              enrichTokenOnChain(top.token),
+              verifyJupiterRoundTrip(top.token.address, '35000000', state.riskConfig.maxSlippageBps),
+            ]);
+            top = evaluateTokenCandidate({ ...top.token, onChain, jupiter: jup }, ctx);
+          }
+
+          const strictOnChainVerified =
+            top.verdict === 'APPROVATO' &&
+            top.token.onChain?.mintAuthorityRevoked === true &&
+            top.token.onChain?.freezeAuthorityRevoked === true &&
+            top.token.jupiter?.sellable === true &&
+            (top.token.jupiter?.roundTripLossPct ?? 99) <= 6;
+
           const sizeEur = calculateSafeOrderSizeEur(ctx, top.safetyScore);
-          if (sizeEur >= 1) {
+          if (sizeEur >= 1 && (state.riskConfig.mode === 'paper' ? top.verdict === 'APPROVATO' : strictOnChainVerified)) {
             if (state.riskConfig.mode === 'paper') {
               const pos = openPaperPosition(top, sizeEur, state.riskConfig);
               state.cashEur = Math.max(0, state.cashEur - sizeEur);
@@ -346,7 +483,7 @@ async function runScanCycle(reason = 'auto'): Promise<{
                   slippageBps: state.riskConfig.maxSlippageBps,
                   safetyScore: top.safetyScore,
                   opportunityScore: top.opportunityScore,
-                  reason: `Approvato da ${top.buyReasons.slice(0, 2).join(', ')}`,
+                  reason: `Verificato RPC+Jupiter · ${top.buyReasons.slice(0, 2).join(', ')}`,
                   createdAt: Date.now(),
                   status: 'AWAITING_SIGNATURE',
                 });
@@ -354,7 +491,7 @@ async function runScanCycle(reason = 'auto'): Promise<{
                   state,
                   'WARN',
                   'Live Buy Queued',
-                  `Opportunità live ${top.token.symbol} (€${sizeEur.toFixed(2)}) in attesa di firma Phantom autorizzata.`
+                  `Opportunità live verificata ${top.token.symbol} (€${sizeEur.toFixed(2)}) in attesa di firma Phantom autorizzata.`
                 );
               }
             }
@@ -364,6 +501,8 @@ async function runScanCycle(reason = 'auto'): Promise<{
     }
 
     recordEquitySnapshot();
+    // Refresh deterministic multi-agent AI council synchronously & trigger Gemini study in background if stale
+    void refreshAiCouncil(false);
     saveState(state);
     return { evaluated, origin: discovery.origin, error: discovery.error };
   } finally {
@@ -413,6 +552,31 @@ async function monitorOpenPositionsOnly(): Promise<void> {
         );
         changed = true;
         if (updatedPosition) nextPositions.push(updatedPosition);
+      } else if (sellSignal.shouldSell && pos.mode === 'live_assisted') {
+        const exists = state.pendingLiveOrders.some(
+          (o) => o.tokenAddress === pos.tokenAddress && o.side === 'SELL' && o.status === 'AWAITING_SIGNATURE'
+        );
+        if (!exists) {
+          state.pendingLiveOrders.unshift({
+            id: `ord_${Date.now()}_${pos.symbol}`,
+            tokenAddress: pos.tokenAddress,
+            symbol: pos.symbol,
+            name: pos.name,
+            side: 'SELL',
+            amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
+            fractionToSell: sellSignal.fractionToSell,
+            expectedPriceUsd: updated.currentPriceUsd,
+            slippageBps: state.riskConfig.maxSlippageBps,
+            safetyScore: updated.safetyScoreAtEntry,
+            opportunityScore: updated.opportunityScoreAtEntry,
+            reason: sellSignal.reason,
+            createdAt: Date.now(),
+            status: 'AWAITING_SIGNATURE',
+          });
+          appendAuditLog(state, 'WARN', 'Live Sell Alert', `Richiesta firma Phantom per vendere ${pos.symbol}: ${sellSignal.reason}`);
+          changed = true;
+        }
+        nextPositions.push(updated);
       } else {
         nextPositions.push(updated);
       }
@@ -634,7 +798,31 @@ app.post('/api/config', (req, res) => {
   if (typeof patch.autoScannerEnabled === 'boolean') safePatch.autoScannerEnabled = patch.autoScannerEnabled;
   if (patch.mode === 'paper' || patch.mode === 'live_assisted') safePatch.mode = patch.mode;
 
+  const previousMode = state.riskConfig.mode;
   state.riskConfig = { ...state.riskConfig, ...safePatch };
+  if (
+    safePatch.mode === 'live_assisted' &&
+    previousMode !== 'live_assisted' &&
+    safePatch.maxSingleBuyEur === undefined &&
+    state.operationalWallet.solBalance != null
+  ) {
+    state.riskConfig.maxSingleBuyEur = computeAdaptiveOrderMaxEur(
+      state.operationalWallet.solBalance,
+      state.riskConfig.solGasReserve,
+      state.riskConfig.solEurRate,
+      state.riskConfig.maxSingleBuyEur
+    );
+  }
+  state.aiCouncil = buildAiCouncilReport({
+    evaluated: latestEvaluated,
+    closedTrades: state.closedTrades,
+    positions: state.positions,
+    config: state.riskConfig,
+    wallet: state.operationalWallet,
+    cycleCount: state.stats.scanCycles,
+    existingGeminiPlaybook: state.aiCouncil?.geminiPlaybook ?? null,
+    geminiAvailable: Boolean(aiClient),
+  });
   appendAuditLog(state, 'SECURITY', 'Configurazione Rischio', 'Parametri di rischio aggiornati dal proprietario.', JSON.stringify(safePatch));
   saveState(state);
   res.json({ ok: true, state, metrics: computePortfolioMetrics() });
@@ -656,6 +844,66 @@ app.post('/api/control/emergency-stop', (req, res) => {
     state.consecutiveApiErrors = 0;
     appendAuditLog(state, 'SECURITY', 'Riarmo Sistema', reason);
   }
+  saveState(state);
+  res.json({ ok: true, state, metrics: computePortfolioMetrics() });
+});
+
+app.post('/api/control/activate-safe-mode', async (_req, res) => {
+  const metricsNow = computePortfolioMetrics();
+  const dailyLoss = computeDailyLossPct(state.dayStartEquityEur, metricsNow.equityEur);
+  if (state.emergencyStop && dailyLoss >= state.riskConfig.dailyLossLimitPct) {
+    res.status(400).json({
+      ok: false,
+      error: `Limite perdita giornaliera superato (${dailyLoss.toFixed(2)}% ≥ ${state.riskConfig.dailyLossLimitPct}%). Esegui Reset Paper o attendi il nuovo giorno contabile prima di riattivare.`,
+    });
+    return;
+  }
+
+  state.emergencyStop = false;
+  state.emergencyStopReason = null;
+  const hasRealWallet = Boolean(state.operationalWallet.connectedAddress && state.operationalWallet.solBalance != null);
+  const adaptiveMax = hasRealWallet
+    ? computeAdaptiveOrderMaxEur(
+        state.operationalWallet.solBalance,
+        0.05,
+        state.riskConfig.solEurRate,
+        5
+      )
+    : 5;
+
+  state.riskConfig = {
+    ...state.riskConfig,
+    startingCapitalEur: hasRealWallet && (state.operationalWallet.solEurValue ?? 0) >= 1.5
+      ? round2(state.operationalWallet.solEurValue ?? 50)
+      : state.riskConfig.startingCapitalEur,
+    maxSingleBuyEur: adaptiveMax,
+    maxOpenPositions: 3,
+    solGasReserve: 0.05,
+    dailyLossLimitPct: 5,
+    stopLossPct: 10,
+    tp1Pct: 20,
+    tp1SellShare: 0.4,
+    tp2Pct: 45,
+    tp2SellShare: 0.35,
+    tp3Pct: 100,
+    tp3SellShare: 1.0,
+    trailingStopActivationPct: 15,
+    trailingStopDistancePct: 7,
+    liquidityDropExitPct: 18,
+    maxSlippageBps: 100,
+    minLiquidityUsd: 30000,
+    minSafetyScore: 76,
+    minOpportunityScore: 68,
+    autoScannerEnabled: true,
+    autoTradingEnabled: true,
+  };
+  await refreshAiCouncil(false);
+  appendAuditLog(
+    state,
+    'SECURITY',
+    'Avvio Sicuro AI',
+    `Profilo Sicuro AI attivato (max €${adaptiveMax.toFixed(2)}/ordine) con 6 agenti IA, scanner 24/7, controlli anti-rug e protezioni dinamiche.`
+  );
   saveState(state);
   res.json({ ok: true, state, metrics: computePortfolioMetrics() });
 });
@@ -694,14 +942,32 @@ app.post('/api/wallet/sync', async (req, res) => {
     state.operationalWallet = { ...synced, walletRole };
     state.verificationFlags.realPhantomConnected = true;
     state.verificationFlags.realBalanceRead = true;
+    if (walletRole === 'operational' && synced.solBalance > state.riskConfig.solGasReserve) {
+      state.riskConfig.maxSingleBuyEur = computeAdaptiveOrderMaxEur(
+        synced.solBalance,
+        state.riskConfig.solGasReserve,
+        state.riskConfig.solEurRate,
+        state.riskConfig.maxSingleBuyEur
+      );
+    }
+    state.aiCouncil = buildAiCouncilReport({
+      evaluated: latestEvaluated,
+      closedTrades: state.closedTrades,
+      positions: state.positions,
+      config: state.riskConfig,
+      wallet: state.operationalWallet,
+      cycleCount: state.stats.scanCycles,
+      existingGeminiPlaybook: state.aiCouncil?.geminiPlaybook ?? null,
+      geminiAvailable: Boolean(aiClient),
+    });
     appendAuditLog(
       state,
       'SECURITY',
       'Phantom Collegato',
-      `Wallet (${walletRole === 'operational' ? 'Operativo' : 'Principale sola lettura'}) ${address.slice(0, 4)}…${address.slice(-4)} · Saldo ${synced.solBalance.toFixed(4)} SOL`
+      `Wallet (${walletRole === 'operational' ? 'Operativo' : 'Principale sola lettura'}) ${address.slice(0, 4)}…${address.slice(-4)} · Saldo ${synced.solBalance.toFixed(4)} SOL (€${synced.solEurValue.toFixed(2)})`
     );
     saveState(state);
-    res.json({ ok: true, wallet: state.operationalWallet, state });
+    res.json({ ok: true, wallet: state.operationalWallet, state, metrics: computePortfolioMetrics() });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Impossibile leggere il saldo da Solana RPC';
     state.operationalWallet = {
@@ -726,9 +992,19 @@ app.post('/api/wallet/disconnect', (_req, res) => {
     lastSyncedAt: null,
     syncError: null,
   };
+  state.aiCouncil = buildAiCouncilReport({
+    evaluated: latestEvaluated,
+    closedTrades: state.closedTrades,
+    positions: state.positions,
+    config: state.riskConfig,
+    wallet: state.operationalWallet,
+    cycleCount: state.stats.scanCycles,
+    existingGeminiPlaybook: state.aiCouncil?.geminiPlaybook ?? null,
+    geminiAvailable: Boolean(aiClient),
+  });
   appendAuditLog(state, 'INFO', 'Wallet', 'Disconnesso Phantom Wallet.');
   saveState(state);
-  res.json({ ok: true, state });
+  res.json({ ok: true, state, metrics: computePortfolioMetrics() });
 });
 
 app.post('/api/jupiter/prepare-swap', async (req, res) => {
@@ -746,10 +1022,26 @@ app.post('/api/jupiter/prepare-swap', async (req, res) => {
     return;
   }
   try {
+    let resolvedAmountAtomic = String(amountAtomic);
+    if (String(inputMint) !== SOL_MINT && resolvedAmountAtomic === 'AUTO') {
+      const matchedOrder = orderId ? state.pendingLiveOrders.find((o) => o.id === orderId) : undefined;
+      const synced = await syncWalletOnChain(String(userPublicKey), state.riskConfig.solEurRate);
+      state.operationalWallet = { ...state.operationalWallet, ...synced };
+      const holding = synced.tokenHoldings.find((h) => h.mint === String(inputMint));
+      if (!holding || !holding.rawAmount || BigInt(holding.rawAmount) <= 0n) {
+        res.status(400).json({ ok: false, error: 'Saldo token SPL sul wallet non trovato o pari a zero per la vendita.' });
+        return;
+      }
+      const share = Math.max(0.1, Math.min(1, matchedOrder?.fractionToSell ?? 1));
+      const raw = BigInt(holding.rawAmount);
+      const scaled = share >= 0.99 ? raw : (raw * BigInt(Math.round(share * 1000))) / 1000n;
+      resolvedAmountAtomic = (scaled > 0n ? scaled : raw).toString();
+    }
+
     const quote = await fetchJupiterQuote(
       String(inputMint),
       String(outputMint),
-      String(amountAtomic),
+      resolvedAmountAtomic,
       Number(slippageBps ?? state.riskConfig.maxSlippageBps)
     );
     const tx = await buildJupiterSwapTransaction({
@@ -767,7 +1059,7 @@ app.post('/api/jupiter/prepare-swap', async (req, res) => {
 });
 
 app.post('/api/solana/confirm-tx', async (req, res) => {
-  const { signature, orderId, side } = req.body ?? {};
+  const { signature, orderId, side, tokenAddress, amountEur } = req.body ?? {};
   if (!signature || typeof signature !== 'string') {
     res.status(400).json({ ok: false, error: 'Signature mancante.' });
     return;
@@ -779,6 +1071,7 @@ app.post('/api/solana/confirm-tx', async (req, res) => {
     const info = statusRes?.value?.[0];
     const confirmed = Boolean(info && (info.confirmationStatus === 'confirmed' || info.confirmationStatus === 'finalized') && !info.err);
 
+    const matchedOrder = orderId ? state.pendingLiveOrders.find((o) => o.id === orderId) : undefined;
     if (orderId) {
       state.pendingLiveOrders = state.pendingLiveOrders.map((o) =>
         o.id === orderId
@@ -792,12 +1085,89 @@ app.post('/api/solana/confirm-tx', async (req, res) => {
       );
     }
     if (confirmed) {
-      if (side === 'BUY') state.verificationFlags.onChainBuyConfirmed = true;
-      if (side === 'SELL') state.verificationFlags.onChainSellConfirmed = true;
+      const targetMint = String(tokenAddress || matchedOrder?.tokenAddress || '');
+      if (side === 'BUY') {
+        state.verificationFlags.onChainBuyConfirmed = true;
+        if (targetMint && !state.positions.some((p) => p.tokenAddress === targetMint && p.mode === 'live_assisted')) {
+          let evalTok = latestEvaluated.find((e) => e.token.address === targetMint);
+          if (!evalTok) {
+            const livePriceMap = await fetchPricesForMints([targetMint]);
+            const liveP = livePriceMap.get(targetMint);
+            const fallbackCandidate: TokenCandidate = {
+              address: targetMint,
+              pairAddress: targetMint,
+              dexId: 'jupiter',
+              symbol: matchedOrder?.symbol ?? targetMint.slice(0, 5),
+              name: matchedOrder?.name ?? (matchedOrder?.symbol ?? 'Solana Token'),
+              priceUsd: liveP?.priceUsd ?? matchedOrder?.expectedPriceUsd ?? 0.0001,
+              liquidityUsd: liveP?.liquidityUsd ?? state.riskConfig.minLiquidityUsd,
+              fdvUsd: 0,
+              marketCapUsd: 0,
+              volume5m: 0,
+              volume1h: 0,
+              volume6h: 0,
+              volume24h: 0,
+              priceChange5m: 0,
+              priceChange1h: 0,
+              priceChange6h: 0,
+              priceChange24h: 0,
+              buys5m: 10,
+              sells5m: 5,
+              buys1h: 50,
+              sells1h: 25,
+              buys24h: 200,
+              sells24h: 120,
+              pairCreatedAt: Date.now() - 3600000,
+              ageMinutes: 60,
+              hasTwitter: false,
+              hasTelegram: false,
+              hasWebsite: false,
+              boostAmount: 0,
+              url: `https://solscan.io/token/${targetMint}`,
+              dataOrigin: 'live_dexscreener',
+            };
+            evalTok = evaluateTokenCandidate(fallbackCandidate, getRiskCtx());
+          }
+          const buySizeEur = Math.min(state.riskConfig.maxSingleBuyEur, Number(amountEur ?? matchedOrder?.amountEur ?? evalTok.suggestedSizeEur) || 5);
+          const livePos = openPaperPosition(evalTok, buySizeEur, state.riskConfig);
+          livePos.mode = 'live_assisted';
+          livePos.txSignature = signature;
+          livePos.verifiedOnChain = true;
+          state.positions.unshift(livePos);
+        }
+      }
+      if (side === 'SELL') {
+        state.verificationFlags.onChainSellConfirmed = true;
+        const posIdx = state.positions.findIndex((p) => p.tokenAddress === targetMint && p.mode === 'live_assisted');
+        if (posIdx !== -1) {
+          const livePos = state.positions[posIdx];
+          const fractionToSell = Math.max(0.1, Math.min(1, matchedOrder?.fractionToSell ?? 1));
+          const { updatedPosition, closedTrade } = executePaperSell(
+            livePos,
+            { shouldSell: true, fractionToSell, label: 'MANUAL', reason: matchedOrder?.reason ?? 'Vendita live confermata on-chain' },
+            state.riskConfig
+          );
+          closedTrade.mode = 'live_assisted';
+          closedTrade.txSignature = signature;
+          closedTrade.verifiedOnChain = true;
+          state.closedTrades.unshift(closedTrade);
+          state.verificationFlags.netProfitCalculated = true;
+          if (updatedPosition) state.positions[posIdx] = updatedPosition;
+          else state.positions.splice(posIdx, 1);
+        }
+      }
+      if (state.operationalWallet.connectedAddress) {
+        try {
+          const synced = await syncWalletOnChain(state.operationalWallet.connectedAddress, state.riskConfig.solEurRate);
+          state.operationalWallet = { ...state.operationalWallet, ...synced };
+        } catch {
+          // Non-fatal
+        }
+      }
       appendAuditLog(state, 'EXECUTION', 'On-Chain Confermato', `Transazione ${side ?? 'SWAP'} confermata: ${signature.slice(0, 12)}…`, `https://solscan.io/tx/${signature}`);
       saveState(state);
     }
-    res.json({ ok: true, confirmed, status: info ?? null, state });
+    res.json({ ok: true, confirmed, status: info ?? null, state, metrics: computePortfolioMetrics() });
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Errore verifica conferma Solana RPC' });
   }
@@ -894,6 +1264,18 @@ Rispondi SOLO in italiano e in formato JSON rigoroso. Sii critico, concreto e pr
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Errore chiamata Gemini AI' });
   }
+});
+
+app.post('/api/ai/council-study', async (_req, res) => {
+  const geminiErr = await refreshAiCouncil(true);
+  saveState(state);
+  res.json({
+    ok: true,
+    aiCouncil: state.aiCouncil,
+    geminiWarning: geminiErr,
+    state,
+    metrics: computePortfolioMetrics(),
+  });
 });
 
 app.post('/api/ai/learning-report', async (_req, res) => {

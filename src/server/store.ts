@@ -64,6 +64,7 @@ export function createInitialState(): PersistedSystemState {
       scanCycles: 0,
     },
     aiInsights: {},
+    aiCouncil: null,
     learningReport: null,
     verificationFlags: {
       realPhantomConnected: false,

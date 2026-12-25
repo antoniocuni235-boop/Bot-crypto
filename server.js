@@ -1861,13 +1861,21 @@ function evaluateAutoSellSignal(position, config, latestToken) {
       reason: `Deterioramento liquidit\xE0 rilevato (-${liqDropPct.toFixed(1)}% rispetto all\u2019ingresso).`
     };
   }
-  const dynamicStopPct = position.tp1Hit ? 2 : -Math.abs(config.stopLossPct);
+  const dynamicStopPct = position.tp2Hit ? 25 : position.tp1Hit ? 2 : -Math.abs(config.stopLossPct);
   if (rawPriceGainPct <= dynamicStopPct) {
     return {
       shouldSell: true,
       fractionToSell: 1,
-      label: "STOP_LOSS",
-      reason: position.tp1Hit ? `Protezione profitto post-TP1 attivata (${rawPriceGainPct.toFixed(1)}% \u2264 +2.0%).` : `Stop Loss automatico attivato (${rawPriceGainPct.toFixed(1)}% \u2264 -${config.stopLossPct}%).`
+      label: position.tp2Hit || position.tp1Hit ? "TRAILING_STOP" : "STOP_LOSS",
+      reason: position.tp2Hit ? `Protezione profitto post-TP2 attivata (${rawPriceGainPct.toFixed(1)}% \u2264 +25.0%).` : position.tp1Hit ? `Protezione profitto post-TP1 attivata (${rawPriceGainPct.toFixed(1)}% \u2264 +2.0%).` : `Stop Loss automatico attivato (${rawPriceGainPct.toFixed(1)}% \u2264 -${config.stopLossPct}%).`
+    };
+  }
+  if (latestToken && rawPriceGainPct >= 12 && latestToken.sells5m >= 10 && latestToken.sells5m >= Math.max(latestToken.buys5m, 1) * 1.6 && latestToken.priceChange5m <= -2) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: "TRAILING_STOP",
+      reason: `Incasso anticipato profitto (+${rawPriceGainPct.toFixed(1)}%): vendite in aumento (${latestToken.sells5m} sell vs ${latestToken.buys5m} buy / 5m).`
     };
   }
   const peakGainPct = position.entryPriceUsd > 0 ? (position.peakPriceUsd - position.entryPriceUsd) / position.entryPriceUsd * 100 : 0;
@@ -3159,6 +3167,30 @@ async function monitorOpenPositionsOnly() {
         );
         changed = true;
         if (updatedPosition) nextPositions.push(updatedPosition);
+      } else if (sellSignal.shouldSell && pos.mode === "live_assisted") {
+        const exists = state.pendingLiveOrders.some(
+          (o) => o.tokenAddress === pos.tokenAddress && o.side === "SELL" && o.status === "AWAITING_SIGNATURE"
+        );
+        if (!exists) {
+          state.pendingLiveOrders.unshift({
+            id: `ord_${Date.now()}_${pos.symbol}`,
+            tokenAddress: pos.tokenAddress,
+            symbol: pos.symbol,
+            name: pos.name,
+            side: "SELL",
+            amountEur: updated.remainingCostBasisEur * sellSignal.fractionToSell,
+            expectedPriceUsd: updated.currentPriceUsd,
+            slippageBps: state.riskConfig.maxSlippageBps,
+            safetyScore: updated.safetyScoreAtEntry,
+            opportunityScore: updated.opportunityScoreAtEntry,
+            reason: sellSignal.reason,
+            createdAt: Date.now(),
+            status: "AWAITING_SIGNATURE"
+          });
+          appendAuditLog(state, "WARN", "Live Sell Alert", `Richiesta firma Phantom per vendere ${pos.symbol}: ${sellSignal.reason}`);
+          changed = true;
+        }
+        nextPositions.push(updated);
       } else {
         nextPositions.push(updated);
       }

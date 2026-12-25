@@ -5,36 +5,196 @@
     "maxOpenPositions": 3,
     "solGasReserve": 0.05,
     "dailyLossLimitPct": 5,
-    "stopLossPct": 15,
-    "tp1Pct": 25,
-    "tp1SellShare": 0.35,
-    "tp2Pct": 50,
+    "stopLossPct": 10,
+    "tp1Pct": 20,
+    "tp1SellShare": 0.4,
+    "tp2Pct": 45,
     "tp2SellShare": 0.35,
     "tp3Pct": 100,
     "tp3SellShare": 1,
-    "trailingStopActivationPct": 20,
-    "trailingStopDistancePct": 10,
-    "liquidityDropExitPct": 30,
-    "maxSlippageBps": 150,
+    "trailingStopActivationPct": 15,
+    "trailingStopDistancePct": 7,
+    "liquidityDropExitPct": 18,
+    "maxSlippageBps": 100,
     "priorityFeeSol": 0.0001,
     "dexFeePct": 0.25,
-    "minLiquidityUsd": 15000,
-    "minSafetyScore": 68,
-    "minOpportunityScore": 58,
+    "minLiquidityUsd": 30000,
+    "minSafetyScore": 76,
+    "minOpportunityScore": 68,
     "maxConsecutiveApiErrors": 5,
-    "solEurRate": 57.08,
+    "solEurRate": 57.28,
     "usdEurRate": 0.9337,
     "autoTradingEnabled": true,
     "autoScannerEnabled": true,
     "mode": "paper"
   },
-  "cashEur": 44.3354833724979,
+  "cashEur": 30.335483372497897,
   "dayStartDate": "2026-12-25",
   "dayStartEquityEur": 44.34,
-  "emergencyStop": true,
-  "emergencyStopReason": "Limite perdita giornaliera superato (11.32% ≥ 5%). Bot fermato automaticamente.",
+  "emergencyStop": false,
+  "emergencyStopReason": null,
   "consecutiveApiErrors": 0,
-  "positions": [],
+  "positions": [
+    {
+      "id": "pos_1798162112122_699K4k",
+      "mode": "paper",
+      "tokenAddress": "699K4kfFvvbn3yFgEt8UgXLBRrvqT2udut1JLCcKpump",
+      "symbol": "ZECT",
+      "name": "ZecTerminal",
+      "pairAddress": "BD78xDvYTnxaGBCyttGisNMY6pmz5kdMTuZvDLQiB5mF",
+      "dexId": "pumpswap",
+      "entryPriceUsd": 0.00032122035,
+      "currentPriceUsd": 0.0003308,
+      "peakPriceUsd": 0.0003308,
+      "entryLiquidityUsd": 54388.32,
+      "currentLiquidityUsd": 55342.2,
+      "initialInvestedEur": 5,
+      "remainingCostBasisEur": 5,
+      "initialQuantity": 16609.190621432233,
+      "remainingQuantity": 16609.190621432233,
+      "entryFeesEur": 0.0185144,
+      "entrySlippagePct": 0.35,
+      "openedAt": 1798162112122,
+      "updatedAt": 1798162135027,
+      "tp1Hit": false,
+      "tp2Hit": false,
+      "tp3Hit": false,
+      "trailingActive": false,
+      "realizedPnlEur": 0,
+      "unrealizedPnlEur": 0.08812209672145688,
+      "unrealizedPnlPct": 1.7624419344291375,
+      "safetyScoreAtEntry": 86,
+      "opportunityScoreAtEntry": 73,
+      "approvingGroups": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (91/100)",
+        "Liquidity Intelligence (89/100)",
+        "Price Prediction (80/100)"
+      ],
+      "buyReasons": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (91/100)",
+        "Liquidity Intelligence (89/100)",
+        "Price Prediction (80/100)"
+      ],
+      "entryIndicators": {
+        "volume1h": 28014.57,
+        "buys1h": 301,
+        "sells1h": 214,
+        "priceChange5m": -2.23,
+        "priceChange1h": 2.61,
+        "liquidityUsd": 54388.32,
+        "ageMinutes": 982.23245
+      },
+      "verifiedOnChain": false
+    },
+    {
+      "id": "pos_1798162012158_FeMbDo",
+      "mode": "paper",
+      "tokenAddress": "FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump",
+      "symbol": "three",
+      "name": "three.ws",
+      "pairAddress": "5ByL7MZoLABYnwMPZKPKjf4MGkZ7FeBzrAnos19Pre2z",
+      "dexId": "pumpswap",
+      "entryPriceUsd": 0.00086110335,
+      "currentPriceUsd": 0.0008523,
+      "peakPriceUsd": 0.0008587,
+      "entryLiquidityUsd": 162306.21,
+      "currentLiquidityUsd": 161759.36,
+      "initialInvestedEur": 5,
+      "remainingCostBasisEur": 5,
+      "initialQuantity": 6288.156919991583,
+      "remainingQuantity": 6288.156919991583,
+      "entryFeesEur": 0.01842725,
+      "entrySlippagePct": 0.35,
+      "openedAt": 1798162012158,
+      "updatedAt": 1798162135027,
+      "tp1Hit": false,
+      "tp2Hit": false,
+      "tp3Hit": false,
+      "trailingActive": false,
+      "realizedPnlEur": 0,
+      "unrealizedPnlEur": -0.03697469861646763,
+      "unrealizedPnlPct": -0.7394939723293525,
+      "safetyScoreAtEntry": 88,
+      "opportunityScoreAtEntry": 74,
+      "approvingGroups": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (93/100)",
+        "Risk Management (92/100)",
+        "Price Prediction (88/100)"
+      ],
+      "buyReasons": [
+        "Contract Security (98/100)",
+        "Rug Pull Detection (93/100)",
+        "Risk Management (92/100)",
+        "Price Prediction (88/100)"
+      ],
+      "entryIndicators": {
+        "volume1h": 7231.18,
+        "buys1h": 1059,
+        "sells1h": 423,
+        "priceChange5m": 1.73,
+        "priceChange1h": 3.01,
+        "liquidityUsd": 162306.21,
+        "ageMinutes": 345257.8311333333
+      },
+      "verifiedOnChain": false
+    },
+    {
+      "id": "pos_1798161741346_61ZExs",
+      "mode": "paper",
+      "tokenAddress": "61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4",
+      "symbol": "ZOGE",
+      "name": "ZOGE",
+      "pairAddress": "uQSejNKHSTUSxKz3a33G9ZT5F3YFN4HaUG1aYZMkFye",
+      "dexId": "raydium",
+      "entryPriceUsd": 0.0014695835,
+      "currentPriceUsd": 0.001466,
+      "peakPriceUsd": 0.001471,
+      "entryLiquidityUsd": 83541.75,
+      "currentLiquidityUsd": 83556.96,
+      "initialInvestedEur": 4,
+      "remainingCostBasisEur": 4,
+      "initialQuantity": 2903.767556028499,
+      "remainingQuantity": 2903.767556028499,
+      "entryFeesEur": 0.01602175,
+      "entrySlippagePct": 0.45,
+      "openedAt": 1798161741346,
+      "updatedAt": 1798162135027,
+      "tp1Hit": false,
+      "tp2Hit": false,
+      "tp3Hit": false,
+      "trailingActive": false,
+      "realizedPnlEur": 0,
+      "unrealizedPnlEur": -0.059147998070064656,
+      "unrealizedPnlPct": -1.4786999517516164,
+      "safetyScoreAtEntry": 84,
+      "opportunityScoreAtEntry": 68,
+      "approvingGroups": [
+        "Risk Management (90/100)",
+        "Momentum Detection (81/100)",
+        "Whale Tracking (79/100)",
+        "Price Prediction (79/100)"
+      ],
+      "buyReasons": [
+        "Risk Management (90/100)",
+        "Momentum Detection (81/100)",
+        "Whale Tracking (79/100)",
+        "Price Prediction (79/100)"
+      ],
+      "entryIndicators": {
+        "volume1h": 4034.22,
+        "buys1h": 1025,
+        "sells1h": 353,
+        "priceChange5m": -1.4,
+        "priceChange1h": -1.31,
+        "liquidityUsd": 83541.75,
+        "ageMinutes": 24651.300766666667
+      },
+      "verifiedOnChain": false
+    }
+  ],
   "closedTrades": [
     {
       "id": "tr_1798149841725_699K4k",
@@ -251,9 +411,299 @@
       "equityEur": 44.34,
       "realizedPnlEur": -5.66,
       "cashEur": 44.34
+    },
+    {
+      "timestamp": 1798161694010,
+      "label": "01:21:34",
+      "equityEur": 44.34,
+      "realizedPnlEur": -5.66,
+      "cashEur": 44.34
+    },
+    {
+      "timestamp": 1798161741346,
+      "label": "01:22:21",
+      "equityEur": 44.32,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161750888,
+      "label": "01:22:30",
+      "equityEur": 44.27,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161760895,
+      "label": "01:22:40",
+      "equityEur": 44.27,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161766241,
+      "label": "01:22:46",
+      "equityEur": 44.21,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161770889,
+      "label": "01:22:50",
+      "equityEur": 44.2,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161780886,
+      "label": "01:23:00",
+      "equityEur": 44.2,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161791833,
+      "label": "01:23:11",
+      "equityEur": 44.2,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161800905,
+      "label": "01:23:20",
+      "equityEur": 44.2,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161810890,
+      "label": "01:23:30",
+      "equityEur": 44.2,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161816359,
+      "label": "01:23:36",
+      "equityEur": 44.2,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161820898,
+      "label": "01:23:40",
+      "equityEur": 44.2,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161830914,
+      "label": "01:23:50",
+      "equityEur": 44.26,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161838488,
+      "label": "01:23:58",
+      "equityEur": 44.26,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161848490,
+      "label": "01:24:08",
+      "equityEur": 44.26,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161855136,
+      "label": "01:24:15",
+      "equityEur": 44.26,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161987984,
+      "label": "01:26:27",
+      "equityEur": 44.28,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798161995706,
+      "label": "01:26:35",
+      "equityEur": 44.28,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798162005711,
+      "label": "01:26:45",
+      "equityEur": 44.28,
+      "realizedPnlEur": -5.66,
+      "cashEur": 40.34
+    },
+    {
+      "timestamp": 1798162012158,
+      "label": "01:26:52",
+      "equityEur": 44.21,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162015818,
+      "label": "01:26:55",
+      "equityEur": 44.15,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162025722,
+      "label": "01:27:05",
+      "equityEur": 44.15,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162037352,
+      "label": "01:27:17",
+      "equityEur": 44.16,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162045708,
+      "label": "01:27:25",
+      "equityEur": 44.16,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162055713,
+      "label": "01:27:35",
+      "equityEur": 44.16,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162063239,
+      "label": "01:27:43",
+      "equityEur": 44.16,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162065700,
+      "label": "01:27:45",
+      "equityEur": 44.16,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162075835,
+      "label": "01:27:55",
+      "equityEur": 44.15,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162087258,
+      "label": "01:28:07",
+      "equityEur": 44.28,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162095713,
+      "label": "01:28:15",
+      "equityEur": 44.28,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162105869,
+      "label": "01:28:25",
+      "equityEur": 44.24,
+      "realizedPnlEur": -5.66,
+      "cashEur": 35.34
+    },
+    {
+      "timestamp": 1798162112123,
+      "label": "01:28:32",
+      "equityEur": 44.22,
+      "realizedPnlEur": -5.66,
+      "cashEur": 30.34
+    },
+    {
+      "timestamp": 1798162115877,
+      "label": "01:28:35",
+      "equityEur": 44.33,
+      "realizedPnlEur": -5.66,
+      "cashEur": 30.34
+    },
+    {
+      "timestamp": 1798162128747,
+      "label": "01:28:48",
+      "equityEur": 44.33,
+      "realizedPnlEur": -5.66,
+      "cashEur": 30.34
+    },
+    {
+      "timestamp": 1798162135027,
+      "label": "01:28:55",
+      "equityEur": 44.33,
+      "realizedPnlEur": -5.66,
+      "cashEur": 30.34
     }
   ],
   "auditLogs": [
+    {
+      "id": "log_1798162133689_hhn5z",
+      "timestamp": 1798162133689,
+      "level": "SECURITY",
+      "category": "Avvio Sicuro AI",
+      "message": "Profilo Sicuro AI attivato (max €5.00/ordine) con 6 agenti IA, scanner 24/7, controlli anti-rug e protezioni dinamiche."
+    },
+    {
+      "id": "log_1798162112122_dbtmc",
+      "timestamp": 1798162112122,
+      "level": "EXECUTION",
+      "category": "Auto-Buy (Paper)",
+      "message": "Acquistato ZECT per €5.00 @ $0.00032122 (Sicurezza 86, Opp 73)",
+      "details": "Contract Security (98/100) · Rug Pull Detection (91/100) · Liquidity Intelligence (89/100) · Price Prediction (80/100)"
+    },
+    {
+      "id": "log_1798162012158_9o7bn",
+      "timestamp": 1798162012158,
+      "level": "EXECUTION",
+      "category": "Auto-Buy (Paper)",
+      "message": "Acquistato three per €5.00 @ $0.00086110 (Sicurezza 88, Opp 74)",
+      "details": "Contract Security (98/100) · Rug Pull Detection (93/100) · Risk Management (92/100) · Price Prediction (88/100)"
+    },
+    {
+      "id": "log_1798161849476_o7yfg",
+      "timestamp": 1798161849476,
+      "level": "SECURITY",
+      "category": "Avvio Sicuro Pro (€50)",
+      "message": "Profilo Sicuro Pro €50 attivato con scanner 24/7, controlli anti-rug rigorosi e protezioni dinamiche attive."
+    },
+    {
+      "id": "log_1798161741346_r9b48",
+      "timestamp": 1798161741346,
+      "level": "EXECUTION",
+      "category": "Auto-Buy (Paper)",
+      "message": "Acquistato ZOGE per €4.00 @ $0.0014696 (Sicurezza 84, Opp 68)",
+      "details": "Risk Management (90/100) · Momentum Detection (81/100) · Whale Tracking (79/100) · Price Prediction (79/100)"
+    },
+    {
+      "id": "log_1798161721934_njxpc",
+      "timestamp": 1798161721934,
+      "level": "SECURITY",
+      "category": "Riarmo Sistema",
+      "message": "Sistema riarmato manualmente dopo verifica."
+    },
     {
       "id": "log_1798158721032_6onaq",
       "timestamp": 1798158721032,
@@ -356,17 +806,101 @@
     "rpcSource": "https://api.mainnet-beta.solana.com",
     "syncError": null
   },
-  "lastScanAt": 1798158751153,
+  "lastScanAt": 1798162127637,
   "lastScanOrigin": "live_dexscreener",
   "lastScanError": null,
   "stats": {
-    "totalDiscovered": 448,
-    "totalAnalyzed": 448,
-    "totalRejected": 406,
-    "totalSelected": 29,
-    "scanCycles": 16
+    "totalDiscovered": 840,
+    "totalAnalyzed": 840,
+    "totalRejected": 774,
+    "totalSelected": 35,
+    "scanCycles": 30
   },
   "aiInsights": {},
+  "aiCouncil": {
+    "generatedAt": 1798162133845,
+    "cycleCount": 30,
+    "activeAgentsCount": 5,
+    "analyzersPerToken": 100,
+    "marketRegime": "SELETTIVO",
+    "topSetup": {
+      "symbol": "ZECT",
+      "address": "699K4kfFvvbn3yFgEt8UgXLBRrvqT2udut1JLCcKpump",
+      "safetyScore": 86,
+      "opportunityScore": 78,
+      "suggestedOrderEur": 5,
+      "reason": "Contract Security (98/100) · Price Prediction (93/100)"
+    },
+    "learnedPattern": "Studio su 2 operazioni (0% win): 2 uscite negative dovute a cali di liquidità.",
+    "profitIdeas": [
+      "Preferire ingressi solo con pressione buy > sell e bloccare token già oltre +35% in 5m.",
+      "Spread round-trip contenuto (<4%): preserva margine netto su TP1 +20%.",
+      "Favorire pool ≥ $35k con momentum positivo ed evitare token già in discesa 5m/1h."
+    ],
+    "geminiPlaybook": null,
+    "agents": [
+      {
+        "id": "sentinel",
+        "name": "IA Sentinel Anti-Rug",
+        "role": "Audit contratti SPL, autorità & honeypot",
+        "status": "ATTIVO",
+        "confidence": 82,
+        "finding": "Scartati 24/28 token ad alto rischio (9 con pericoli contratto/honeypot).",
+        "profitIdea": "8 token superano la verifica vendibilità round-trip su Jupiter prima dell’ingresso.",
+        "updatedAt": 1798162133845
+      },
+      {
+        "id": "velocity",
+        "name": "IA Velocity Momentum",
+        "role": "Flusso acquirenti & breakout organici",
+        "status": "ATTIVO",
+        "confidence": 78,
+        "finding": "ZECT: +1.0% in 5m con 299 buy vs 217 sell (1h).",
+        "profitIdea": "Preferire ingressi solo con pressione buy > sell e bloccare token già oltre +35% in 5m.",
+        "updatedAt": 1798162133845
+      },
+      {
+        "id": "microstructure",
+        "name": "IA Microstruttura DEX",
+        "role": "Liquidità pool, slippage & costi Jupiter",
+        "status": "ATTIVO",
+        "confidence": 88,
+        "finding": "Miglior esecuzione su BOME (raydium, LP $8,580,781, drag ~0.35%).",
+        "profitIdea": "Spread round-trip contenuto (<4%): preserva margine netto su TP1 +20%.",
+        "updatedAt": 1798162133845
+      },
+      {
+        "id": "edge_miner",
+        "name": "IA Edge Miner",
+        "role": "Apprendimento statistico da trade chiusi",
+        "status": "ATTIVO",
+        "confidence": 68,
+        "finding": "Studio su 2 operazioni (0% win): 2 uscite negative dovute a cali di liquidità.",
+        "profitIdea": "Favorire pool ≥ $35k con momentum positivo ed evitare token già in discesa 5m/1h.",
+        "updatedAt": 1798162133845
+      },
+      {
+        "id": "allocator",
+        "name": "IA Allocazione Capitale",
+        "role": "Gestione saldo reale & taglia anti-martingala",
+        "status": "ATTIVO",
+        "confidence": 78,
+        "finding": "Nessun wallet live collegato: taglia calibrata su conto Paper (€50.00), max €5.00/ordine.",
+        "profitIdea": "Collega Phantom per calibrare automaticamente ogni ingresso sul tuo saldo reale.",
+        "updatedAt": 1798162133845
+      },
+      {
+        "id": "gemini_strategist",
+        "name": "IA Gemini Stratega",
+        "role": "Sintesi qualitativa multi-mercato Gemini",
+        "status": "IN_STUDIO",
+        "confidence": 50,
+        "finding": "Analisi qualitativa Gemini pronta: studia i migliori setup insieme agli agenti quantitativi.",
+        "profitIdea": "Premi \"Fai studiare ora tutte le IA\" per generare il piano operativo completo sui dati live.",
+        "updatedAt": 1798162133845
+      }
+    ]
+  },
   "learningReport": null,
   "verificationFlags": {
     "realPhantomConnected": false,

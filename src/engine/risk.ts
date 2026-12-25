@@ -78,11 +78,37 @@ export function estimateTradeCostEur(
 /**
  * Anti-martingale position sizing: NEVER doubles down after losses.
  * Automatically halves exposure when daily drawdown reaches >= 2%,
- * and strictly caps size at maxSingleBuyEur and available cash.
+ * and strictly caps size at maxSingleBuyEur, available paper cash, and spendable live SOL.
  */
+export function getLiveSpendableEur(ctx: RiskCheckContext): number | null {
+  if (ctx.config.mode !== 'live_assisted' || ctx.operationalSolBalance == null) return null;
+  const spendableSol = Math.max(0, ctx.operationalSolBalance - ctx.config.solGasReserve);
+  return Math.round(spendableSol * Math.max(ctx.config.solEurRate, 1) * 100) / 100;
+}
+
+/**
+ * Scales max single trade size to ~10% of actual spendable wallet equity (clamped €2..€50),
+ * so connecting a €25, €120, or €500 wallet uses your real capital rather than assuming €50.
+ */
+export function computeAdaptiveOrderMaxEur(
+  solBalance: number | null | undefined,
+  solGasReserve: number,
+  solEurRate: number,
+  fallbackMax = 5
+): number {
+  if (solBalance == null) return fallbackMax;
+  const spendableSol = Math.max(0, solBalance - solGasReserve);
+  const spendableEur = spendableSol * Math.max(solEurRate, 1);
+  if (spendableEur < 1.5) return fallbackMax;
+  const tenPct = Math.round(spendableEur * 0.1 * 100) / 100;
+  return Math.max(2, Math.min(50, tenPct));
+}
+
 export function calculateSafeOrderSizeEur(ctx: RiskCheckContext, safetyScore: number): number {
   const { config, cashEur } = ctx;
-  const hardCap = Math.min(config.maxSingleBuyEur, cashEur);
+  const liveCap = getLiveSpendableEur(ctx);
+  const availableCap = liveCap != null ? liveCap : cashEur;
+  const hardCap = Math.min(config.maxSingleBuyEur, availableCap);
   if (hardCap < 1) return 0;
 
   const dailyLossPct = computeDailyLossPct(ctx.dayStartEquityEur, ctx.currentEquityEur);
@@ -108,12 +134,19 @@ export function checkGlobalRiskGates(ctx: RiskCheckContext): { allowed: boolean;
   if (ctx.openPositions.length >= ctx.config.maxOpenPositions) {
     reasons.push(`Limite posizioni aperte raggiunto (${ctx.openPositions.length}/${ctx.config.maxOpenPositions}).`);
   }
-  if (ctx.cashEur < 1.5) {
-    reasons.push(`Capitale disponibile insufficiente (€${ctx.cashEur.toFixed(2)}).`);
+  if (ctx.config.mode === 'paper' && ctx.cashEur < 1.5) {
+    reasons.push(`Capitale Paper disponibile insufficiente (€${ctx.cashEur.toFixed(2)}).`);
   }
-  if (ctx.config.mode === 'live_assisted' && ctx.operationalSolBalance != null) {
-    if (ctx.operationalSolBalance <= ctx.config.solGasReserve) {
+  if (ctx.config.mode === 'live_assisted') {
+    if (ctx.operationalSolBalance == null) {
+      reasons.push('Collega un wallet Phantom operativo per eseguire in Live Assistito.');
+    } else if (ctx.operationalSolBalance <= ctx.config.solGasReserve) {
       reasons.push(`Riserva SOL gas protetta (${ctx.operationalSolBalance.toFixed(4)} ≤ ${ctx.config.solGasReserve} SOL).`);
+    } else {
+      const spendableEur = getLiveSpendableEur(ctx) ?? 0;
+      if (spendableEur < 1.5) {
+        reasons.push(`Capitale live spendibile insufficiente oltre la riserva gas (€${spendableEur.toFixed(2)}).`);
+      }
     }
   }
   return { allowed: reasons.length === 0, reasons };
@@ -213,7 +246,9 @@ export function evaluateTokenCandidate(
       detail: alreadyHolding
         ? 'Posizione già aperta su questo token'
         : globalGate.allowed
-        ? `Disponibili €${ctx.cashEur.toFixed(2)} · posizioni ${ctx.openPositions.length}/${ctx.config.maxOpenPositions}`
+        ? ctx.config.mode === 'live_assisted'
+          ? `Live spendibile €${(getLiveSpendableEur(ctx) ?? 0).toFixed(2)} (oltre gas ${ctx.config.solGasReserve} SOL) · posizioni ${ctx.openPositions.length}/${ctx.config.maxOpenPositions}`
+          : `Disponibili €${ctx.cashEur.toFixed(2)} · posizioni ${ctx.openPositions.length}/${ctx.config.maxOpenPositions}`
         : globalGate.reasons[0],
     },
     {

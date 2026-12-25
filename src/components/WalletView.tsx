@@ -49,6 +49,12 @@ export function WalletView({
   const deepLink = buildPhantomBrowseDeepLink(currentUrl);
   const onPrivatePreview = isPrivatePreviewUrl(currentUrl);
   const availableTradingEur = Math.max(0, state.cashEur);
+  const liveSpendableSol = wallet.solBalance != null
+    ? Math.max(0, wallet.solBalance - state.riskConfig.solGasReserve)
+    : null;
+  const liveSpendableEur = liveSpendableSol != null
+    ? liveSpendableSol * state.riskConfig.solEurRate
+    : null;
 
   const handleCopyUrl = async () => {
     if (!currentUrl) return;
@@ -92,7 +98,7 @@ export function WalletView({
               : 'Collega il tuo wallet Phantom operativo'}
           </h2>
           <p className="text-xs text-[#9BA3B0] leading-relaxed">
-            Non richiediamo né memorizziamo mai la Secret Recovery Phrase o le chiavi private. Usa un <strong className="text-[#F2F4F7]">wallet operativo separato</strong> con capitale limitato (es. €50) per i test live su Jupiter: il tuo wallet principale resta protetto.
+            Non richiediamo né memorizziamo mai la Secret Recovery Phrase o le chiavi private. Collega un <strong className="text-[#F2F4F7]">wallet operativo separato</strong> con il capitale che scegli tu: vedrai subito il tuo saldo reale SOL/EUR, <strong className="text-[#F2F4F7]">{state.riskConfig.solGasReserve} SOL</strong> restano protetti per le fee e la taglia degli ordini si adatta automaticamente (attuale max {fmtEur(state.riskConfig.maxSingleBuyEur)}/ordine).
           </p>
         </div>
 
@@ -233,12 +239,20 @@ export function WalletView({
         </div>
 
         <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Capitale Paper disponibile</p>
-          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#10B981]">
-            {fmtEur(availableTradingEur)}
+          <p className="text-xs text-[#9BA3B0]">
+            {wallet.connectedAddress ? 'Live spendibile (oltre gas)' : 'Capitale Paper disponibile'}
+          </p>
+          <p className={`mt-1 font-mono text-xl font-semibold tabular-nums ${
+            wallet.connectedAddress && (liveSpendableEur ?? 0) < 1.5 ? 'text-[#F59E0B]' : 'text-[#10B981]'
+          }`}>
+            {wallet.connectedAddress && liveSpendableEur != null
+              ? fmtEur(liveSpendableEur)
+              : fmtEur(availableTradingEur)}
           </p>
           <p className="mt-1 text-xs text-[#7B8494]">
-            Max per singola operazione: {fmtEur(state.riskConfig.maxSingleBuyEur)}
+            {wallet.connectedAddress && liveSpendableSol != null
+              ? `${liveSpendableSol.toFixed(4)} SOL liberi · Paper ${fmtEur(availableTradingEur)}`
+              : `Max per singola operazione: ${fmtEur(state.riskConfig.maxSingleBuyEur)}`}
           </p>
         </div>
 

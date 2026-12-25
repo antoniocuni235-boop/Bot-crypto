@@ -241,6 +241,7 @@ export interface PendingLiveOrder {
   side: 'BUY' | 'SELL';
   amountEur: number;
   amountLamports?: string;
+  fractionToSell?: number;
   expectedPriceUsd: number;
   slippageBps: number;
   safetyScore: number;
@@ -306,6 +307,7 @@ export interface OperationalWalletState {
     mint: string;
     symbol?: string;
     amount: number;
+    rawAmount?: string;
     decimals: number;
     valueUsd?: number;
   }>;
@@ -329,6 +331,44 @@ export interface GeminiInsight {
   risks: string[];
   recommendation: 'PROCEDERE_CAUTELA' | 'ATTENDERE' | 'EVITARE';
   model: string;
+}
+
+export interface AiAgentBrief {
+  id: 'sentinel' | 'velocity' | 'microstructure' | 'edge_miner' | 'allocator' | 'gemini_strategist';
+  name: string;
+  role: string;
+  status: 'ATTIVO' | 'IN_STUDIO' | 'STAND_BY';
+  confidence: number; // 0-100
+  finding: string;
+  profitIdea: string;
+  updatedAt: number;
+}
+
+export interface AiCouncilReport {
+  generatedAt: number;
+  cycleCount: number;
+  activeAgentsCount: number;
+  analyzersPerToken: number;
+  marketRegime: 'FAVOREVOLE' | 'SELETTIVO' | 'DIFENSIVO';
+  topSetup: {
+    symbol: string;
+    address: string;
+    safetyScore: number;
+    opportunityScore: number;
+    suggestedOrderEur: number;
+    reason: string;
+  } | null;
+  learnedPattern: string;
+  profitIdeas: string[];
+  geminiPlaybook: {
+    summary: string;
+    bestEdge: string;
+    adjustments: string[];
+    caution: string;
+    model: string;
+    updatedAt: number;
+  } | null;
+  agents: AiAgentBrief[];
 }
 
 export interface PersistedSystemState {
@@ -356,6 +396,7 @@ export interface PersistedSystemState {
     scanCycles: number;
   };
   aiInsights: Record<string, GeminiInsight>;
+  aiCouncil?: AiCouncilReport | null;
   learningReport: {
     generatedAt: number;
     summary: string;

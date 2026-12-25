@@ -566,19 +566,27 @@ export async function syncWalletOnChain(address: string, solEurRate: number) {
     res.status === 'fulfilled'
       ? (res.value?.value ?? [])
           .map((item) => {
-            const info = item.account?.data?.parsed?.info;
+            const info = item.account?.data?.parsed?.info as
+              | { mint?: string; tokenAmount?: { amount?: string; uiAmount?: number; decimals?: number } }
+              | undefined;
             const amount = Number(info?.tokenAmount?.uiAmount ?? 0);
             const decimals = Number(info?.tokenAmount?.decimals ?? 0);
-            return info?.mint && amount > 0 ? { mint: info.mint, amount, decimals } : null;
+            const rawAmount = String(info?.tokenAmount?.amount ?? '0');
+            return info?.mint && amount > 0 ? { mint: info.mint, amount, rawAmount, decimals } : null;
           })
-          .filter((x): x is { mint: string; amount: number; decimals: number } => x !== null)
+          .filter((x): x is { mint: string; amount: number; rawAmount: string; decimals: number } => x !== null)
       : [];
 
-  const holdingsMap = new Map<string, { mint: string; amount: number; decimals: number }>();
+  const holdingsMap = new Map<string, { mint: string; amount: number; rawAmount: string; decimals: number }>();
   for (const h of [...parseAccounts(tokRes), ...parseAccounts(tok2022Res)]) {
     const prev = holdingsMap.get(h.mint);
     if (prev) {
       prev.amount += h.amount;
+      try {
+        prev.rawAmount = (BigInt(prev.rawAmount) + BigInt(h.rawAmount)).toString();
+      } catch {
+        // Keep previous rawAmount
+      }
     } else {
       holdingsMap.set(h.mint, { ...h });
     }

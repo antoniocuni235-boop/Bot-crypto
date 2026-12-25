@@ -172,16 +172,36 @@ export function evaluateAutoSellSignal(
     };
   }
 
-  // Dynamic Stop Loss: once TP1 hits, lock stop at +2% (covers fees/slippage so winners stay net positive)
-  const dynamicStopPct = position.tp1Hit ? 2.0 : -Math.abs(config.stopLossPct);
+  // Dynamic Stop Loss:
+  // - After TP2 (+45%), lock remaining runner stop at +25%
+  // - After TP1 (+20%), lock stop at +2% (covers fees/slippage)
+  const dynamicStopPct = position.tp2Hit ? 25.0 : position.tp1Hit ? 2.0 : -Math.abs(config.stopLossPct);
   if (rawPriceGainPct <= dynamicStopPct) {
     return {
       shouldSell: true,
       fractionToSell: 1,
-      label: 'STOP_LOSS',
-      reason: position.tp1Hit
+      label: position.tp2Hit || position.tp1Hit ? 'TRAILING_STOP' : 'STOP_LOSS',
+      reason: position.tp2Hit
+        ? `Protezione profitto post-TP2 attivata (${rawPriceGainPct.toFixed(1)}% ≤ +25.0%).`
+        : position.tp1Hit
         ? `Protezione profitto post-TP1 attivata (${rawPriceGainPct.toFixed(1)}% ≤ +2.0%).`
         : `Stop Loss automatico attivato (${rawPriceGainPct.toFixed(1)}% ≤ -${config.stopLossPct}%).`,
+    };
+  }
+
+  // Momentum-exhaustion Take Profit: bank gains >= +12% immediately if sellers overtake buyers
+  if (
+    latestToken &&
+    rawPriceGainPct >= 12 &&
+    latestToken.sells5m >= 10 &&
+    latestToken.sells5m >= Math.max(latestToken.buys5m, 1) * 1.6 &&
+    latestToken.priceChange5m <= -2
+  ) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: 'TRAILING_STOP',
+      reason: `Incasso anticipato profitto (+${rawPriceGainPct.toFixed(1)}%): vendite in aumento (${latestToken.sells5m} sell vs ${latestToken.buys5m} buy / 5m).`,
     };
   }
 

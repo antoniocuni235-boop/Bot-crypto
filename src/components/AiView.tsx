@@ -10,7 +10,8 @@ import {
 } from 'recharts';
 import { Brain, Info, RefreshCw } from 'lucide-react';
 import { ANALYZER_GROUPS } from '../engine/analyzers';
-import { AnalyzerGroupId, EvaluatedToken, GeminiInsight } from '../engine/types';
+import { AiCouncilReport, AnalyzerGroupId, EvaluatedToken, GeminiInsight } from '../engine/types';
+import { AiCouncilSection } from './AiCouncilSection';
 
 interface AiViewProps {
   tokens: EvaluatedToken[];
@@ -19,6 +20,9 @@ interface AiViewProps {
   loadingDetail: boolean;
   onSelectMint: (mint: string) => void;
   aiInsights: Record<string, GeminiInsight>;
+  aiCouncil: AiCouncilReport | null | undefined;
+  onStudyCouncil: () => void;
+  studyingCouncil: boolean;
   geminiAvailable: boolean;
   onRequestGemini: (mint: string) => void;
   geminiBusy: boolean;
@@ -32,6 +36,9 @@ export function AiView({
   loadingDetail,
   onSelectMint,
   aiInsights,
+  aiCouncil,
+  onStudyCouncil,
+  studyingCouncil,
   geminiAvailable,
   onRequestGemini,
   geminiBusy,
@@ -61,12 +68,20 @@ export function AiView({
 
   return (
     <div className="space-y-5">
+      {/* Multi-Agent AI Research Council */}
+      <AiCouncilSection
+        council={aiCouncil}
+        onStudyNow={onStudyCouncil}
+        onInspectToken={onSelectMint}
+        busy={studyingCouncil}
+      />
+
       {/* Honest Architecture Notice */}
       <div className="panel-surface gold-hairline rounded-xl p-4 flex items-start gap-3">
         <Info className="w-4 h-4 text-[#E8CA64] shrink-0 mt-0.5" />
         <div className="text-xs text-[#C7CDD8] leading-relaxed">
-          <strong className="text-[#F2F4F7]">Architettura trasparente dei 100 analizzatori:</strong>{' '}
-          questo modulo esegue realmente <strong>100 verifiche quantitative deterministiche distinte</strong> distribuite su 12 domini (liquidità, volume, balene, momentum, rug pull, sicurezza SPL, manipolazione, esecuzione Jupiter) utilizzando dati DexScreener, Solana RPC e Jupiter. Non sono 100 reti neurali duplicate: quando disponibile, un’analisi qualitativa Gemini AI server-side integra la revisione dei rischi senza mai poter scavalcare i limiti di sicurezza.
+          <strong className="text-[#F2F4F7]">Architettura trasparente dei 100 analizzatori + 6 agenti IA:</strong>{' '}
+          oltre al team multi-IA che studia Setup, Momentum, Liquidità, Rischio e Storico chiusure, ciascun token viene sottoposto a <strong>100 verifiche quantitative deterministiche distinte</strong> distribuite su 12 domini su dati DexScreener, Solana RPC e Jupiter. Quando disponibile, Gemini AI elabora la sintesi strategica senza poter disattivare gli stop di sicurezza.
         </div>
       </div>
 
