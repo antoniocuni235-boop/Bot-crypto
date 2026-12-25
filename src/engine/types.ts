@@ -339,21 +339,25 @@ export interface AiAgentBrief {
     | 'sentinel'
     | 'velocity'
     | 'microstructure'
-    | 'whale_tracker'
-    | 'volatility_regime'
-    | 'liquidity_depth'
-    | 'execution_timing'
     | 'edge_miner'
     | 'allocator'
     | 'flash_arbitrage'
-    | 'cross_dex_arb'
-    | 'gemini_strategist';
+    | 'gemini_strategist'
+    | 'liquidity_depth'
+    | 'mev_protection'
+    | 'risk_director'
+    | 'execution_director'
+    | 'global_intel';
   name: string;
   role: string;
-  status: 'ATTIVO' | 'IN_STUDIO' | 'STAND_BY';
+  division?: string;
+  status: 'ATTIVO' | 'IN_STUDIO' | 'STAND_BY' | 'VETO_ATTIVO';
   confidence: number; // 0-100
   finding: string;
   profitIdea: string;
+  canVeto?: boolean;
+  vetoActive?: boolean;
+  lastCheckNote?: string;
   updatedAt: number;
 }
 
@@ -387,15 +391,23 @@ export interface AiCouncilReport {
 
 export type QuantumSignalVote = 'APPROVA' | 'CAUTELA' | 'BLOCCA';
 
+export type QuantumSignalStatus = 'OPERATIVO' | 'DEGRADATO' | 'NON_DISPONIBILE';
+
 export interface QuantumSignal {
   id: string;
   index: number;
   divisionId: string;
   divisionLabel: string;
   name: string;
+  functionDesc: string;
+  dataUsed: string;
   metricLabel: string;
   score: number; // 0-100
+  confidence: number; // 0-100
   vote: QuantumSignalVote;
+  status: QuantumSignalStatus;
+  lastRunAt: number;
+  error?: string | null;
 }
 
 export interface QuantumDivisionSummary {
@@ -598,3 +610,154 @@ export interface PersistedSystemState {
     emergencyStopTested: boolean;
   };
 }
+
+// ======================= V2.0 AUTONOMOUS PROFIT ENGINE TYPES =======================
+
+export type MultiplierCategory = 'x2' | 'x5' | 'x10' | 'x20' | 'x50' | 'x100' | 'x500';
+
+export type OpportunityVerificationStatus =
+  | 'VERIFIED'
+  | 'RISKY'
+  | 'UNPROFITABLE'
+  | 'IMPOSSIBLE'
+  | 'EXECUTED';
+
+export type OpportunityEngineType =
+  | 'DEX_ARB'
+  | 'FLASH_LOAN'
+  | 'DEFI_INEFFICIENCY'
+  | 'SOLANA_SPOT'
+  | 'MULTI_HOP';
+
+export interface ProfitOpportunity {
+  id: string;
+  symbol: string;
+  pairLabel: string;
+  network: 'Solana' | 'Robinhood Chain 4663';
+  engineType: OpportunityEngineType;
+  multiplierCategory: MultiplierCategory;
+  potentialMultiplier: number; // Estimated upside multiple (never guaranteed)
+  capitalRequiredEur: number;
+  flashLoanFundedUsdg: number;
+  entryPriceUsd: number;
+  targetExitPriceUsd: number;
+  grossReturnPct: number;
+  totalCostsEur: number;
+  gasEur: number;
+  slippagePct: number;
+  feesEur: number;
+  expectedNetProfitEur: number;
+  estimatedProbabilityPct: number; // Statistical heuristic estimate (0-95)
+  worstCaseDescription: string;
+  estimatedExecutionSec: number;
+  dataSource: string;
+  simulationResult: 'PASS' | 'WARN' | 'REVERT' | 'BLOCKED' | 'NOT_RUN';
+  status: OpportunityVerificationStatus;
+  reason: string;
+  riskFlags: string[];
+  explorerUrl?: string | null;
+  updatedAt: number;
+}
+
+export interface MorphoTierCheck {
+  tierUsdg: number;
+  label: string;
+  availableInMorpho: boolean;
+  withinContractLimit: boolean;
+  dexLiquidityCoveragePct: number;
+  priceImpactPct: number;
+  dexFeesEur: number;
+  gasEur: number;
+  expectedNetEur: number;
+  atomicRepayable: boolean;
+  mevCompetition: 'BASSA' | 'MEDIA' | 'ALTA';
+  verdict: 'GO' | 'NO_GO' | 'IMPOSSIBLE';
+  note: string;
+}
+
+export interface IntegrationHealthItem {
+  id: string;
+  name: string;
+  category: 'RPC' | 'DEX' | 'FLASH' | 'MARKET' | 'EXPLORER' | 'AI';
+  endpoint: string;
+  status: 'CONNECTED' | 'DEGRADED' | 'UNAVAILABLE' | 'UNCONFIGURED';
+  latencyMs: number | null;
+  verifiedDetail: string;
+  checkedAt: number;
+  error?: string | null;
+}
+
+export interface ServerWatchdogStatus {
+  serverBootAt: number;
+  uptimeSec: number;
+  totalWorkingMs: number;
+  scanCycles: number;
+  lastScanAt: number | null;
+  lastPositionTickAt: number | null;
+  lastHeartbeatAt: number;
+  scannerActive: boolean;
+  positionMonitorActive: boolean;
+  flashMonitorActive: boolean;
+  watchdogRestarts: number;
+  memoryRssMb: number;
+  nodeVersion: string;
+  emergencyStop: boolean;
+  environmentMode: '24/7_ACTIVE' | 'PAUSED' | 'EMERGENCY_STOP';
+}
+
+export type UnifiedAuditStatus =
+  | 'PAPER'
+  | 'SIMULATED'
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'REVERTED'
+  | 'FAILED';
+
+export interface UnifiedAuditRecord {
+  id: string;
+  timestamp: number;
+  strategy: string;
+  network: 'Solana' | 'Robinhood Chain 4663';
+  tokenOrPair: string;
+  amountLabel: string;
+  gasEur: number;
+  feesEur: number;
+  slippagePct: number;
+  txHash: string | null;
+  explorerUrl: string | null;
+  status: UnifiedAuditStatus;
+  netProfitEur: number;
+  note: string;
+}
+
+export interface LearningStrategyStat {
+  label: string;
+  trades: number;
+  wins: number;
+  winRatePct: number;
+  netPnlEur: number;
+  avgSlippagePct: number;
+  avgFeesEur: number;
+  avgHoldMin: number;
+}
+
+export interface LearningAnalyticsReport {
+  totalClosed: number;
+  winRatePct: number;
+  netPnlEur: number;
+  totalFeesAndSlippageDragEur: number;
+  avgSlippagePct: number;
+  bestStrategy: string;
+  worstStrategy: string;
+  weakestDex: string;
+  optimalSizeBucket: string;
+  regimeShiftDetected: boolean;
+  regimeLabel: string;
+  byExitReason: LearningStrategyStat[];
+  bySizeBucket: LearningStrategyStat[];
+  byHourBucket: Array<{ bucket: string; trades: number; netPnlEur: number }>;
+  recommendations: string[];
+  outOfSampleReady: boolean;
+  safetyNote: string;
+}
+

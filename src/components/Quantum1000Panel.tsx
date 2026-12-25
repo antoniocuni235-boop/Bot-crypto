@@ -231,33 +231,57 @@ export function Quantum1000Panel({ report, compact = false }: Quantum1000PanelPr
 
           {error && <p className="text-xs text-[#F87171]">{error}</p>}
 
-          <div className="max-h-[340px] overflow-auto rounded-lg border border-white/[0.06]">
-            <table className="w-full text-left text-xs min-w-[600px]">
+          <div className="max-h-[380px] overflow-auto rounded-lg border border-white/[0.06]">
+            <table className="w-full text-left text-xs min-w-[880px]">
               <thead className="sticky top-0 bg-[#10141C] border-b border-white/[0.08] text-[#7B8494]">
                 <tr>
-                  <th className="py-2 px-3 w-16">#</th>
-                  <th className="py-2 px-3">Segnale IA</th>
-                  <th className="py-2 px-3">Divisione</th>
-                  <th className="py-2 px-3 text-right">Dato reale</th>
-                  <th className="py-2 px-3 text-right">Score</th>
+                  <th className="py-2 px-3 w-14">#</th>
+                  <th className="py-2 px-3">Modello & Funzione</th>
+                  <th className="py-2 px-3">Dati utilizzati</th>
+                  <th className="py-2 px-3 text-right">Risultato</th>
+                  <th className="py-2 px-3 text-right">Conf.</th>
+                  <th className="py-2 px-3 text-right">Stato</th>
                   <th className="py-2 px-3 text-right">Voto</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
                 {signals.slice(0, 250).map((sig) => (
                   <tr key={sig.id} className="hover:bg-white/[0.02]">
-                    <td className="py-1.5 px-3 font-mono text-[11px] text-[#7B8494] tabular-nums">
+                    <td className="py-2 px-3 font-mono text-[11px] text-[#7B8494] tabular-nums">
                       #{sig.index}
                     </td>
-                    <td className="py-1.5 px-3 text-[#E5E7EB]">{sig.name}</td>
-                    <td className="py-1.5 px-3 text-[#9BA3B0] text-[11px]">{sig.divisionLabel}</td>
-                    <td className="py-1.5 px-3 text-right font-mono text-[11px] text-[#C7CDD8] tabular-nums">
-                      {sig.metricLabel}
+                    <td className="py-2 px-3">
+                      <p className="text-[#E5E7EB] font-medium">{sig.name}</p>
+                      <p className="text-[10px] text-[#9BA3B0] mt-0.5">{sig.functionDesc}</p>
+                      {sig.error && (
+                        <p className="text-[10px] text-[#F59E0B] mt-0.5">Nota: {sig.error}</p>
+                      )}
                     </td>
-                    <td className="py-1.5 px-3 text-right font-mono font-semibold tabular-nums text-[#F2F4F7]">
-                      {sig.score}
+                    <td className="py-2 px-3 text-[#9BA3B0] text-[11px]">
+                      <p>{sig.dataUsed}</p>
+                      <p className="text-[10px] text-[#7B8494]">{sig.divisionLabel}</p>
                     </td>
-                    <td className="py-1.5 px-3 text-right font-mono text-[11px] font-semibold">
+                    <td className="py-2 px-3 text-right font-mono text-[11px] text-[#C7CDD8] tabular-nums">
+                      <p>{sig.metricLabel}</p>
+                      <p className="text-[10px] text-[#F2F4F7] font-semibold">Score {sig.score}</p>
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-[11px] text-[#C7CDD8] tabular-nums">
+                      {sig.confidence}%
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-[10px] font-semibold">
+                      <span
+                        className={
+                          sig.status === 'OPERATIVO'
+                            ? 'text-[#10B981]'
+                            : sig.status === 'DEGRADATO'
+                            ? 'text-[#E8CA64]'
+                            : 'text-[#F87171]'
+                        }
+                      >
+                        {sig.status}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-[11px] font-semibold">
                       <span
                         className={
                           sig.vote === 'APPROVA'
@@ -276,7 +300,7 @@ export function Quantum1000Panel({ report, compact = false }: Quantum1000PanelPr
             </table>
             {signals.length > 250 && (
               <p className="text-[11px] text-[#7B8494] text-center py-2 bg-[#0D1016] border-t border-white/[0.06]">
-                Mostrati i primi 250 di {signals.length} segnali reali — filtra per divisione o voto per ispezionarli tutti.
+                Mostrati i primi 250 di {signals.length} modelli reali — filtra per divisione o voto per ispezionarli tutti.
               </p>
             )}
           </div>

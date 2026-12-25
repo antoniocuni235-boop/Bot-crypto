@@ -156,31 +156,50 @@ export function AiCouncilSection({
         {council.agents.map((ag) => (
           <article
             key={ag.id}
-            className="rounded-lg bg-[#0B0E14] border border-white/[0.07] p-3.5 flex flex-col justify-between gap-2"
+            className={`rounded-lg bg-[#0B0E14] border p-3.5 flex flex-col justify-between gap-2 ${
+              ag.vetoActive ? 'border-[#EF4444]/60' : 'border-white/[0.07]'
+            }`}
           >
             <div>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold text-[#F2F4F7]">{ag.name}</h3>
                 <span
-                  className={`font-mono text-[10px] font-semibold ${
-                    ag.status === 'ATTIVO'
+                  className={`font-mono text-[10px] font-semibold shrink-0 ${
+                    ag.status === 'VETO_ATTIVO'
+                      ? 'text-[#F87171]'
+                      : ag.status === 'ATTIVO'
                       ? 'text-[#10B981]'
                       : ag.status === 'IN_STUDIO'
                       ? 'text-[#E8CA64]'
                       : 'text-[#7B8494]'
                   }`}
                 >
-                  {ag.status === 'ATTIVO' ? `${ag.confidence}%` : ag.status.replace('_', ' ')}
+                  {ag.status === 'VETO_ATTIVO'
+                    ? 'VETO ATTIVO'
+                    : ag.status === 'ATTIVO'
+                    ? `${ag.confidence}%`
+                    : ag.status.replace('_', ' ')}
                 </span>
               </div>
-              <p className="text-[11px] text-[#7B8494] mt-0.5">{ag.role}</p>
+              <p className="text-[11px] text-[#7B8494] mt-0.5">
+                {ag.division ? `${ag.division} · ` : ''}
+                {ag.role}
+              </p>
               <p className="text-xs text-[#D1D5DB] mt-2 leading-relaxed">{ag.finding}</p>
             </div>
-            {!compact && (
-              <p className="text-[11px] text-[#E8CA64]/90 pt-2 border-t border-white/[0.05] leading-relaxed">
-                Edge: {ag.profitIdea}
-              </p>
-            )}
+            <div className="space-y-1 pt-2 border-t border-white/[0.05]">
+              {!compact && (
+                <p className="text-[11px] text-[#E8CA64]/90 leading-relaxed">
+                  Edge: {ag.profitIdea}
+                </p>
+              )}
+              {ag.lastCheckNote && (
+                <p className="font-mono text-[10px] text-[#7B8494]">
+                  {ag.lastCheckNote}
+                  {ag.canVeto ? ' · Diritto di veto' : ''}
+                </p>
+              )}
+            </div>
           </article>
         ))}
       </div>

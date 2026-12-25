@@ -169,12 +169,12 @@ export function OverviewView({
             type="button"
             onClick={onStartAllSystems}
             disabled={busyAction === 'start_all'}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg text-xs sm:text-sm font-bold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-[#D4AF37]/35 text-[#E8CA64] hover:bg-[#D4AF37]/10 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
           >
-            <Rocket className="w-4 h-4" />
+            <Rocket className="w-3.5 h-3.5" />
             {busyAction === 'start_all'
-              ? 'Avvio automatico in corso…'
-              : 'AVVIA TUTTO IN 1 CLICK'}
+              ? 'Verifica 14 punti…'
+              : 'Esegui verifica 14 punti'}
           </button>
         </div>
 

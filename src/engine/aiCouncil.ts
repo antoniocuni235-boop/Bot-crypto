@@ -16,10 +16,19 @@ function round2(n: number): number {
 }
 
 /**
- * Multi-agent AI research council: 11 specialized real-data quant agents
- * + the 12th server-side Gemini Lead Strategist agent.
- * Every finding comes strictly from real live Solana pools, real wallet balances,
- * real closed trades, and the real Robinhood Chain Morpho flash-loan ledger.
+ * 12 Autonomous Specialized Strategists (V2.0):
+ * 1. Sentinel Anti-Rug
+ * 2. Velocity Momentum
+ * 3. DEX Microstructure
+ * 4. Edge Miner
+ * 5. Capital Allocator
+ * 6. Morpho Flash Strategist
+ * 7. Gemini Chief Strategist
+ * 8. Liquidity Intelligence
+ * 9. MEV Protection
+ * 10. Risk Director (permanent veto power!)
+ * 11. Execution Director
+ * 12. Global Market Intelligence
  */
 export function buildAiCouncilReport(params: {
   evaluated: EvaluatedToken[];
@@ -32,6 +41,7 @@ export function buildAiCouncilReport(params: {
   cycleCount: number;
   existingGeminiPlaybook?: AiCouncilReport['geminiPlaybook'];
   geminiAvailable?: boolean;
+  emergencyStop?: boolean;
   now?: number;
 }): AiCouncilReport {
   const {
@@ -45,6 +55,7 @@ export function buildAiCouncilReport(params: {
     cycleCount,
     existingGeminiPlaybook = null,
     geminiAvailable = false,
+    emergencyStop = false,
     now = Date.now(),
   } = params;
 
@@ -61,10 +72,11 @@ export function buildAiCouncilReport(params: {
   const jupVerifiedCount = pool.filter((e) => e.token.jupiter?.sellable === true).length;
   const sentinel: AiAgentBrief = {
     id: 'sentinel',
-    name: 'IA Sentinel Anti-Rug',
+    name: 'Sentinel Anti-Rug',
     role: 'Audit contratti SPL, autorità & honeypot',
+    division: 'Sicurezza',
     status: 'ATTIVO',
-    confidence: pool.length > 0 ? Math.min(98, 76 + Math.round((jupVerifiedCount / Math.max(pool.length, 1)) * 20)) : 70,
+    confidence: pool.length > 0 ? Math.min(98, 76 + Math.round((jupVerifiedCount / Math.max(pool.length, 1)) * 20)) : 60,
     finding:
       rejected.length > 0
         ? `Scartati ${rejected.length}/${pool.length} token a rischio (${mintOrFreezeRisk} con pericoli contratto/honeypot).`
@@ -72,7 +84,8 @@ export function buildAiCouncilReport(params: {
     profitIdea:
       jupVerifiedCount > 0
         ? `${jupVerifiedCount} token superano la verifica vendibilità round-trip su Jupiter.`
-        : 'Attesa conferma vendibilità on-chain prima di autorizzare nuovi ingressi.',
+        : 'Bloccare ingressi finché la simulazione di vendita non conferma esito positivo.',
+    lastCheckNote: `${rejected.length} bloccati · ${jupVerifiedCount} vendibili verificati`,
     updatedAt: now,
   };
 
@@ -89,30 +102,33 @@ export function buildAiCouncilReport(params: {
 
   const velocity: AiAgentBrief = {
     id: 'velocity',
-    name: 'IA Velocity Momentum',
+    name: 'Velocity Momentum',
     role: 'Flusso acquirenti & breakout organici',
+    division: 'Alpha Discovery',
     status: 'ATTIVO',
-    confidence: topMomentum ? Math.min(95, topMomentum.opportunityScore) : 60,
+    confidence: topMomentum ? Math.min(95, topMomentum.opportunityScore) : 55,
     finding: topMomentum
       ? `${topMomentum.token.symbol}: ${topMomentum.token.priceChange5m >= 0 ? '+' : ''}${topMomentum.token.priceChange5m.toFixed(1)}% (5m), ${topMomentum.token.buys1h} buy vs ${topMomentum.token.sells1h} sell (1h).`
       : 'Nessun breakout sano in questo ciclo: mercato laterale o in correzione.',
     profitIdea: topMomentum
       ? 'Ingresso consentito solo con buy > sell e senza spike verticali oltre +35%.'
       : 'Restare difensivi finché gli acquisti 1h non superano le vendite.',
+    lastCheckNote: topMomentum ? `Top momentum: ${topMomentum.token.symbol}` : 'In attesa breakout',
     updatedAt: now,
   };
 
-  // 3. Microstruttura DEX
+  // 3. DEX Microstructure
   const verifiedLowDrag = pool
     .filter((e) => e.token.jupiter?.sellable === true && (e.token.jupiter.roundTripLossPct ?? 99) <= 4)
     .sort((a, b) => (a.token.jupiter?.roundTripLossPct ?? 99) - (b.token.jupiter?.roundTripLossPct ?? 99));
   const tightest = verifiedLowDrag[0] ?? topMomentum;
   const microstructure: AiAgentBrief = {
     id: 'microstructure',
-    name: 'IA Microstruttura DEX',
-    role: 'Liquidità pool, slippage & costi Jupiter',
+    name: 'DEX Microstructure',
+    role: 'Spread cross-DEX, slippage & routing Jupiter',
+    division: 'Esecuzione',
     status: 'ATTIVO',
-    confidence: verifiedLowDrag.length > 0 ? 89 : 72,
+    confidence: verifiedLowDrag.length > 0 ? 89 : 70,
     finding: tightest
       ? `Migliore esecuzione su ${tightest.token.symbol} (${tightest.token.dexId}, LP $${Math.round(tightest.token.liquidityUsd).toLocaleString('en-US')}, drag ~${tightest.estimatedSlippagePct.toFixed(2)}%).`
       : 'Analisi spread pool e impatto ordine in corso.',
@@ -120,139 +136,70 @@ export function buildAiCouncilReport(params: {
       verifiedLowDrag.length > 0
         ? `Spread round-trip <4%: protegge il margine netto fino a TP1 +${config.tp1Pct}%.`
         : `Mantenere liquidità pool ≥ $${Math.round(config.minLiquidityUsd).toLocaleString('en-US')} per ridurre slippage.`,
+    lastCheckNote: `${verifiedLowDrag.length} rotte basso slippage`,
     updatedAt: now,
   };
 
-  // 4. Whale & Smart Money Tracker
-  const whaleChecked = pool.filter((e) => e.token.onChain?.top10HoldersPct != null);
-  const lowConc = whaleChecked.filter((e) => (e.token.onChain?.top10HoldersPct ?? 100) <= 35);
-  const topBuyRatio = [...pool]
-    .filter((e) => e.token.sells1h >= 5)
-    .sort((a, b) => b.token.buys1h / Math.max(b.token.sells1h, 1) - a.token.buys1h / Math.max(a.token.sells1h, 1))[0] ?? null;
-  const whaleTracker: AiAgentBrief = {
-    id: 'whale_tracker',
-    name: 'IA Whale & Smart Money',
-    role: 'Concentrazione top holder & accumulo wallet',
-    status: 'ATTIVO',
-    confidence: whaleChecked.length > 0 ? 86 : 71,
-    finding:
-      whaleChecked.length > 0
-        ? `${lowConc.length}/${whaleChecked.length} token con distribuzione sana (Top 10 ≤ 35%).`
-        : topBuyRatio
-        ? `Forte accumulo su ${topBuyRatio.token.symbol}: ${(topBuyRatio.token.buys1h / Math.max(topBuyRatio.token.sells1h, 1)).toFixed(2)}x buy/sell (1h).`
-        : 'Analisi distribuzione wallet e flussi whale attiva.',
-    profitIdea: 'Scartare token con un solo wallet sopra il 20% per evitare dump improvvisi.',
-    updatedAt: now,
-  };
-
-  // 5. Regime Volatilità
-  const avgAbs5m =
-    pool.length > 0
-      ? pool.reduce((sum, e) => sum + Math.abs(e.token.priceChange5m), 0) / pool.length
-      : 0;
-  const highVolCount = pool.filter((e) => Math.abs(e.token.priceChange5m) >= 12).length;
-  const volLabel = avgAbs5m >= 10 ? 'ALTA' : avgAbs5m >= 4 ? 'MEDIA' : 'CALMA';
-  const volatilityRegime: AiAgentBrief = {
-    id: 'volatility_regime',
-    name: 'IA Regime Volatilità',
-    role: 'Oscillazioni 5m/1h & calibrazione stop',
-    status: 'ATTIVO',
-    confidence: 82,
-    finding: `Volatilità media 5m: ${avgAbs5m.toFixed(1)}% (${volLabel}) · ${highVolCount} token oltre ±12%.`,
-    profitIdea:
-      volLabel === 'ALTA'
-        ? `Stop dinamico stretto (-${config.stopLossPct}%) e trailing rapido (${config.trailingStopDistancePct}%) attivi.`
-        : `Spazio pulito per target progressivi +${config.tp1Pct}% / +${config.tp2Pct}%.`,
-    updatedAt: now,
-  };
-
-  // 6. Profondità Liquidità
-  const deepPools = pool.filter((e) => e.token.liquidityUsd >= 100_000).sort((a, b) => b.token.liquidityUsd - a.token.liquidityUsd);
-  const avgLp =
-    pool.length > 0 ? pool.reduce((s, e) => s + e.token.liquidityUsd, 0) / pool.length : 0;
-  const liquidityDepth: AiAgentBrief = {
-    id: 'liquidity_depth',
-    name: 'IA Profondità Liquidità',
-    role: 'Rapporto volume/TVL & uscita rapida',
-    status: 'ATTIVO',
-    confidence: deepPools.length > 0 ? 88 : 74,
-    finding: deepPools[0]
-      ? `${deepPools.length} pool ≥ $100k · top liquidità ${deepPools[0].token.symbol} ($${Math.round(deepPools[0].token.liquidityUsd).toLocaleString('en-US')}).`
-      : `Liquidità media pool rilevata: $${Math.round(avgLp).toLocaleString('en-US')}.`,
-    profitIdea: 'Liquidità profonda garantisce vendite veloci e protegge dai rug pull improvisi.',
-    updatedAt: now,
-  };
-
-  // 7. Timing & Esecuzione
-  const readyJup = pool.filter((e) => e.token.jupiter?.sellable === true && e.verdict === 'APPROVATO');
-  const executionTiming: AiAgentBrief = {
-    id: 'execution_timing',
-    name: 'IA Timing & Esecuzione',
-    role: 'Slippage max, priority fee & anti-MEV',
-    status: 'ATTIVO',
-    confidence: readyJup.length > 0 ? 90 : 76,
-    finding: `${readyJup.length} setup pronti con slippage ≤ ${(config.maxSlippageBps / 100).toFixed(1)}% · fee priorità ${config.priorityFeeSol} SOL.`,
-    profitIdea: 'Eseguire solo rotte Jupiter dirette verificate evitando pool con alta latenza.',
-    updatedAt: now,
-  };
-
-  // 8. Edge Miner (Post-Trade Learning AI)
-  let learnedPattern = 'In raccolta storico: ogni chiusura reale addestra automaticamente la selezione.';
-  let edgeProfitIdea = `Profilo asimmetrico attivo: stop -${config.stopLossPct}% e take profit +${config.tp1Pct}% / +${config.tp2Pct}%.`;
-  let edgeConfidence = 66;
+  // 4. Edge Miner
+  let learnedPattern = 'In raccolta storico: ogni chiusura reale addestra la selezione.';
+  let edgeProfitIdea = `Profilo asimmetrico: stop -${config.stopLossPct}% e take profit +${config.tp1Pct}% / +${config.tp2Pct}%.`;
+  let edgeConfidence = 62;
+  let closedNetEur = 0;
 
   if (closedTrades.length > 0) {
     const wins = closedTrades.filter((t) => t.netPnlEur > 0);
     const losses = closedTrades.filter((t) => t.netPnlEur <= 0);
     const liqDropLosses = losses.filter((t) => /liquidità/i.test(t.exitReason)).length;
     const winRate = round2((wins.length / closedTrades.length) * 100);
-    const totalPnl = round2(closedTrades.reduce((s, t) => s + t.netPnlEur, 0));
-    edgeConfidence = Math.min(94, 62 + closedTrades.length * 4);
+    closedNetEur = round2(closedTrades.reduce((s, t) => s + t.netPnlEur, 0));
+    edgeConfidence = Math.min(94, 58 + closedTrades.length * 4);
 
     if (liqDropLosses > 0 && liqDropLosses >= Math.ceil(losses.length / 2)) {
-      learnedPattern = `Studio su ${closedTrades.length} chiusure (${winRate}% win): ${liqDropLosses} uscite dovute a cali di liquidità.`;
-      edgeProfitIdea = 'Alzare il filtro liquidità minima ed evitare token con Δ5m negativo.';
+      learnedPattern = `Analizzate ${closedTrades.length} chiusure (${winRate}% win): ${liqDropLosses} uscite per calo liquidità.`;
+      edgeProfitIdea = 'Alzare filtro liquidità minima ed evitare pool con Δ5m negativo.';
     } else {
-      learnedPattern = `Analizzate ${closedTrades.length} chiusure (${winRate}% vincenti, netto ${totalPnl >= 0 ? '+' : ''}€${totalPnl.toFixed(2)}).`;
+      learnedPattern = `Analizzate ${closedTrades.length} chiusure (${winRate}% vincenti, netto ${closedNetEur >= 0 ? '+' : ''}€${closedNetEur.toFixed(2)}).`;
       edgeProfitIdea =
         wins.length > 0
           ? `Le operazioni vincenti entrano con sicurezza media ${Math.round(wins.reduce((s, w) => s + w.safetyScoreAtEntry, 0) / wins.length)}/100.`
-          : `Privilegiare TP1 rapido (+${config.tp1Pct}%) e blocco automatico su pressione vendita.`;
+          : `Privilegiare solo setup verificati prima di passare da Paper a Live.`;
     }
   }
 
   const edgeMiner: AiAgentBrief = {
     id: 'edge_miner',
-    name: 'IA Edge Miner',
-    role: 'Apprendimento statistico da trade chiusi',
+    name: 'Edge Miner',
+    role: 'Apprendimento statistico & out-of-sample',
+    division: 'Ricerca Quant',
     status: 'ATTIVO',
     confidence: edgeConfidence,
     finding: learnedPattern,
     profitIdea: edgeProfitIdea,
+    lastCheckNote: `${closedTrades.length} trade nello storico`,
     updatedAt: now,
   };
 
-  // 9. Allocazione Capitale
+  // 5. Capital Allocator
   const hasWallet = Boolean(wallet.connectedAddress && wallet.solBalance != null);
   const realEur = wallet.solEurValue ?? 0;
   const spendableSol = wallet.solBalance != null ? Math.max(0, wallet.solBalance - config.solGasReserve) : 0;
   const spendableEur = round2(spendableSol * config.solEurRate);
   const allocator: AiAgentBrief = {
     id: 'allocator',
-    name: 'IA Allocazione Capitale',
-    role: 'Gestione SOL reale & 20 posizioni massime',
+    name: 'Capital Allocator',
+    role: 'Dimensionamento adattivo & riserva gas SOL/ETH',
+    division: 'Capitale',
     status: 'ATTIVO',
     confidence: hasWallet ? 93 : 80,
     finding: hasWallet
       ? `Wallet Phantom SOL collegato: €${realEur.toFixed(2)} (${wallet.solBalance!.toFixed(4)} SOL) · spendibili €${spendableEur.toFixed(2)} · ${positions.length}/${config.maxOpenPositions} posizioni.`
       : `Modalità Paper (€${config.startingCapitalEur.toFixed(2)}) · max €${config.maxSingleBuyEur.toFixed(2)}/ordine · ${positions.length}/${config.maxOpenPositions} posizioni.`,
-    profitIdea: hasWallet
-      ? `Ordini proporzionali reali: max €${config.maxSingleBuyEur.toFixed(2)}/trade con ${config.solGasReserve} SOL sempre protetti per il gas.`
-      : `Collega Phantom SOL per calibrare automaticamente ogni ingresso fino a ${config.maxOpenPositions} posizioni.`,
+    profitIdea: `Ordini proporzionali alla liquidità: riserva gas ${config.solGasReserve} SOL sempre protetta.`,
+    lastCheckNote: `Max ordine €${config.maxSingleBuyEur.toFixed(2)}`,
     updatedAt: now,
   };
 
-  // 10. Flash Morpho 0-Fee AI
+  // 6. Morpho Flash Strategist
   const scan = ownerFlash?.scan ?? null;
   const evmCfg = ownerFlash?.config ?? null;
   const confirmedLoans = flashLoanHistory.filter((l) => l.status === 'CONFIRMED');
@@ -260,73 +207,165 @@ export function buildAiCouncilReport(params: {
   const morphoLiqM = scan?.morphoUsdgLiquidity != null ? (scan.morphoUsdgLiquidity / 1_000_000).toFixed(1) : null;
   const flashArbitrage: AiAgentBrief = {
     id: 'flash_arbitrage',
-    name: 'IA Flash Morpho 0-Fee',
-    role: 'Robinhood Chain 4663 · prestiti 1k–10M USDG & guard ≥€10',
+    name: 'Morpho Flash Strategist',
+    role: 'Robinhood 4663 · tier 1k–10M USDG & rimborso atomico',
+    division: 'Flash Loans',
     status: scan ? 'ATTIVO' : 'IN_STUDIO',
-    confidence: scan ? (scan.status === 'GO' ? 96 : 86) : 74,
+    confidence: scan ? (scan.status === 'GO' ? 96 : 86) : 70,
     finding: scan
       ? scan.status === 'GO'
-        ? `GO REALE TROVATO! Profitto stimato +€${scan.bestNetEur.toFixed(2)} · Prestiti conclusi: ${confirmedLoans.length} (+€${confirmedLoanProfit.toFixed(2)}).`
-        : `Morpho ${morphoLiqM ?? '—'}M USDG pronti · ${confirmedLoans.length} prestiti presi (+€${confirmedLoanProfit.toFixed(2)} reali) · attesa GO ≥€${evmCfg?.minProfitEur ?? 10}.`
-      : `Pronta a prendere prestiti Morpho 0-fee (${confirmedLoans.length} conclusi, +€${confirmedLoanProfit.toFixed(2)}).`,
+        ? `GO REALE TROVATO! Profitto stimato +€${scan.bestNetEur.toFixed(2)} · Prestiti confermati: ${confirmedLoans.length} (+€${confirmedLoanProfit.toFixed(2)}).`
+        : `Morpho ${morphoLiqM ?? '—'}M USDG verificati · ${confirmedLoans.length} prestiti confermati (+€${confirmedLoanProfit.toFixed(2)} reali) · attesa GO ≥€${evmCfg?.minProfitEur ?? 10}.`
+      : `Pronta a valutare i tier 1k–10M USDG (${confirmedLoans.length} conclusi).`,
     profitIdea:
       scan?.status === 'GO'
-        ? `Contratto restituisce il prestito nella stessa transazione: il profitto ≥€${evmCfg?.minProfitEur ?? 10} va al tuo wallet.`
-        : `Zero rischi su pool piccole: nessun prestito parte finché il netto reale non supera +€${evmCfg?.minProfitEur ?? 10}.`,
+        ? `Prestito atomico 0-fee: rimborso garantito nella stessa transazione.`
+        : `Non tentare 10M USDG su pool sottili: bloccare finché il netto reale è ≥€${evmCfg?.minProfitEur ?? 10}.`,
+    lastCheckNote: scan ? `Status ${scan.status} · €${scan.bestNetEur.toFixed(2)}` : 'In attesa scan 4663',
     updatedAt: scan?.scannedAt ?? now,
   };
 
-  // 11. Arbitraggio Cross-DEX
-  const oppCount = scan?.opportunities?.length ?? 0;
-  const topArb = scan?.opportunities?.[0] ?? null;
-  const crossDexArb: AiAgentBrief = {
-    id: 'cross_dex_arb',
-    name: 'IA Arbitraggio Cross-DEX',
-    role: 'Confronto diretto Uniswap, Aero, Ramses & Sushi',
-    status: scan ? 'ATTIVO' : 'IN_STUDIO',
-    confidence: oppCount > 0 ? 84 : 73,
-    finding: topArb
-      ? `Migliore coppia direzionale ${topArb.pairLabel} (${topArb.dexBuy} → ${topArb.dexSell}): spread reale +${topArb.spreadPct.toFixed(3)}%.`
-      : `Controllo coppie direzionali su Robinhood Chain (0 spread anomali o invertiti).`,
-    profitIdea: 'Confronto rigoroso base/quote nella stessa direzione: zero falsi positivi da pool invertite.',
-    updatedAt: scan?.scannedAt ?? now,
-  };
-
-  // 12. Gemini Lead Strategist
+  // 7. Gemini Chief Strategist
   const geminiStrategist: AiAgentBrief = {
     id: 'gemini_strategist',
-    name: 'IA Gemini Stratega',
-    role: 'Sintesi qualitativa multi-mercato Gemini',
+    name: 'Gemini Chief Strategist',
+    role: 'Selezione strategia migliore multi-mercato',
+    division: 'Direzione IA',
     status: existingGeminiPlaybook ? 'ATTIVO' : geminiAvailable ? 'IN_STUDIO' : 'STAND_BY',
     confidence: existingGeminiPlaybook ? 88 : 65,
     finding: existingGeminiPlaybook
       ? existingGeminiPlaybook.summary
       : geminiAvailable
-      ? 'Pronta a sintetizzare i dati reali di tutte le 11 IA quantitative.'
-      : 'Le 11 IA quantitative operano al 100% H24 (chiave GEMINI_API_KEY non configurata).',
+      ? 'Pronta a sintetizzare i dati reali degli 11 strategist quantitativi.'
+      : 'Gli 11 strategist quantitativi lavorano H24 (GEMINI_API_KEY non configurata).',
     profitIdea: existingGeminiPlaybook
       ? existingGeminiPlaybook.bestEdge
-      : 'Premi "Fai studiare tutte le IA" per aggiornare il piano strategico sui dati live.',
+      : 'Premi "Fai studiare tutte le IA" per rigenerare la strategia live.',
+    lastCheckNote: existingGeminiPlaybook ? `Modello ${existingGeminiPlaybook.model}` : 'Sintesi in attesa',
     updatedAt: existingGeminiPlaybook?.updatedAt ?? now,
+  };
+
+  // 8. Liquidity Intelligence
+  const deepPools = pool
+    .filter((e) => e.token.liquidityUsd >= 100_000)
+    .sort((a, b) => b.token.liquidityUsd - a.token.liquidityUsd);
+  const avgLp = pool.length > 0 ? pool.reduce((s, e) => s + e.token.liquidityUsd, 0) / pool.length : 0;
+  const liquidityDepth: AiAgentBrief = {
+    id: 'liquidity_depth',
+    name: 'Liquidity Intelligence',
+    role: 'Profondità LP Solana & Robinhood Chain',
+    division: 'Liquidità',
+    status: 'ATTIVO',
+    confidence: deepPools.length > 0 ? 89 : 74,
+    finding: deepPools[0]
+      ? `${deepPools.length} pool ≥ $100k · top LP ${deepPools[0].token.symbol} ($${Math.round(deepPools[0].token.liquidityUsd).toLocaleString('en-US')}).`
+      : `Liquidità media pool rilevata: $${Math.round(avgLp).toLocaleString('en-US')}.`,
+    profitIdea: 'Liquidità profonda riduce lo slippage e garantisce uscite rapide in emergenza.',
+    lastCheckNote: `${deepPools.length} pool profonde`,
+    updatedAt: now,
+  };
+
+  // 9. MEV Protection
+  const highImpactCount = pool.filter((e) => (e.token.jupiter?.roundTripLossPct ?? e.estimatedSlippagePct) > 3).length;
+  const mevProtection: AiAgentBrief = {
+    id: 'mev_protection',
+    name: 'MEV Protection',
+    role: 'Difesa sandwich, slippage cap & guard revert',
+    division: 'Sicurezza',
+    status: 'ATTIVO',
+    confidence: 88,
+    finding: `Slippage max ${(config.maxSlippageBps / 100).toFixed(2)}% · priority fee ${config.priorityFeeSol} SOL · ${highImpactCount}/${pool.length} pool esposte a drag >3%.`,
+    profitIdea: 'Pre-simulazione eth_estimateGas e quote Jupiter round-trip bloccano esecuzioni vulnerabili.',
+    lastCheckNote: `Guard slippage ≤ ${config.maxSlippageBps} bps`,
+    updatedAt: now,
+  };
+
+  // 10. Risk Director (permanent veto right!)
+  const vetoReasons: string[] = [];
+  if (emergencyStop) vetoReasons.push('Emergency Stop attivo');
+  if (liveList.length === 0) vetoReasons.push('Nessun dato live DexScreener');
+  if (config.mode === 'live_assisted' && hasWallet && spendableSol <= 0) vetoReasons.push('Riserva gas SOL esaurita');
+  if (closedTrades.length >= 8 && closedNetEur < -10) vetoReasons.push(`Drawdown storico elevato (€${closedNetEur.toFixed(2)})`);
+  const vetoActive = vetoReasons.length > 0;
+
+  const riskDirector: AiAgentBrief = {
+    id: 'risk_director',
+    name: 'Risk Director',
+    role: 'Diritto di veto permanente su ogni ingresso',
+    division: 'Controllo Rischio',
+    status: vetoActive ? 'VETO_ATTIVO' : 'ATTIVO',
+    confidence: 97,
+    canVeto: true,
+    vetoActive,
+    finding: vetoActive
+      ? `VETO ATTIVO: ${vetoReasons.join(' · ')}. Nuovi ingressi bloccati.`
+      : `Veto pronto · tutti i limiti integri (SL -${config.stopLossPct}%, max ${config.maxOpenPositions} pos., gas protetto).`,
+    profitIdea: 'Nessun agente può superare i limiti di perdita o rimuovere la pre-simulazione.',
+    lastCheckNote: vetoActive ? 'Blocco attivo' : 'Nessun veto attivo',
+    updatedAt: now,
+  };
+
+  // 11. Execution Director
+  const readyJup = pool.filter((e) => e.token.jupiter?.sellable === true && e.verdict === 'APPROVATO');
+  const executionDirector: AiAgentBrief = {
+    id: 'execution_director',
+    name: 'Execution Director',
+    role: 'Routing ordini, retry & conferme on-chain',
+    division: 'Esecuzione',
+    status: vetoActive ? 'STAND_BY' : 'ATTIVO',
+    confidence: readyJup.length > 0 ? 91 : 75,
+    finding: `${readyJup.length} setup Solana pronti con vendita verificata · ${scan?.status === 'GO' ? '1 GO Flash pronto' : '0 GO Flash attivi'}.`,
+    profitIdea: 'Separare sempre esecuzione Paper, simulata e confermata on-chain.',
+    lastCheckNote: `${readyJup.length} setup pronti`,
+    updatedAt: now,
+  };
+
+  // 12. Global Market Intelligence
+  const abs5mSorted = pool
+    .map((e) => Math.min(200, Math.abs(Number.isFinite(e.token.priceChange5m) ? e.token.priceChange5m : 0)))
+    .sort((a, b) => a - b);
+  const avgAbs5m =
+    abs5mSorted.length > 0 ? abs5mSorted[Math.floor(abs5mSorted.length / 2)] : 0;
+  const volLabel = avgAbs5m >= 10 ? 'ALTA' : avgAbs5m >= 4 ? 'MEDIA' : 'CALMA';
+  const positiveRatio = pool.length > 0 ? Math.round((pool.filter((e) => e.token.priceChange5m > 0).length / pool.length) * 100) : 0;
+  const globalIntel: AiAgentBrief = {
+    id: 'global_intel',
+    name: 'Global Market Intelligence',
+    role: 'Regime multi-chain, volatilità & cambio EUR',
+    division: 'Macro & Mercati',
+    status: 'ATTIVO',
+    confidence: 85,
+    finding: `Volatilità mediana 5m ${avgAbs5m.toFixed(1)}% (${volLabel}) · breadth positiva ${positiveRatio}% · 1 SOL ≈ €${config.solEurRate.toFixed(2)}.`,
+    profitIdea:
+      volLabel === 'ALTA'
+        ? 'Ridurre aggressività e lasciare lavorare gli stop automatici.'
+        : 'Condizioni ordinate favorevoli a ricerca selettiva cross-DEX e breakout liquidi.',
+    lastCheckNote: `Regime volatilità: ${volLabel}`,
+    updatedAt: now,
   };
 
   const agents: AiAgentBrief[] = [
     sentinel,
     velocity,
     microstructure,
-    whaleTracker,
-    volatilityRegime,
-    liquidityDepth,
-    executionTiming,
     edgeMiner,
     allocator,
     flashArbitrage,
-    crossDexArb,
     geminiStrategist,
+    liquidityDepth,
+    mevProtection,
+    riskDirector,
+    executionDirector,
+    globalIntel,
   ];
 
-  const marketRegime: AiCouncilReport['marketRegime'] =
-    approved.length >= 2 ? 'FAVOREVOLE' : approved.length === 1 || watchlist.length >= 2 ? 'SELETTIVO' : 'DIFENSIVO';
+  const marketRegime: AiCouncilReport['marketRegime'] = vetoActive
+    ? 'DIFENSIVO'
+    : approved.length >= 2
+    ? 'FAVOREVOLE'
+    : approved.length === 1 || watchlist.length >= 2
+    ? 'SELETTIVO'
+    : 'DIFENSIVO';
 
   const topCandidate = approved[0] ?? watchlist[0] ?? null;
   const topSetup = topCandidate

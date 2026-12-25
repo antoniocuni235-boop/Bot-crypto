@@ -2,13 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Brain,
+  Cpu,
   Crown,
+  FileSearch,
+  History,
   LayoutDashboard,
+  Menu,
+  Play,
   Radar,
-  Rocket,
+  Server,
+  Settings,
   Shield,
   ShieldAlert,
+  TrendingUp,
   Wallet,
+  X,
+  Zap,
 } from 'lucide-react';
 import {
   AutoSignerStatus,
@@ -22,10 +31,18 @@ import {
 import { OverviewView, PortfolioMetrics, EmergencyBanner } from './components/OverviewView';
 import { ScannerView } from './components/ScannerView';
 import { AiView } from './components/AiView';
+import { AiCouncilSection } from './components/AiCouncilSection';
 import { WalletView } from './components/WalletView';
 import { LearningView } from './components/LearningView';
 import { SecurityView } from './components/SecurityView';
 import { OwnerDetailView } from './components/OwnerDetailView';
+import { UltimateOpportunitiesView } from './components/UltimateOpportunitiesView';
+import { AutonomousExecutionView } from './components/AutonomousExecutionView';
+import { PnLView } from './components/PnLView';
+import { TradeHistoryView } from './components/TradeHistoryView';
+import { BlockchainAuditView } from './components/BlockchainAuditView';
+import { ServerMonitorView } from './components/ServerMonitorView';
+import { SettingsView } from './components/SettingsView';
 import {
   connectPhantomWallet,
   disconnectPhantomWallet,
@@ -37,20 +54,49 @@ import {
   deployOwnerFlashContractFromPhantom,
   executeOwnerFlashArbFromPhantom,
 } from './utils/phantomEvm';
-import { fmtAddr, fmtEur } from './utils/format';
+import { fmtAddr, fmtDuration, fmtEur } from './utils/format';
 
-type TabId = 'overview' | 'scanner' | 'ai' | 'wallet' | 'owner' | 'learning' | 'security';
+type TabId =
+  | 'overview'
+  | 'scanner'
+  | 'ai'
+  | 'strategists'
+  | 'owner'
+  | 'opportunities'
+  | 'autonomous'
+  | 'wallet'
+  | 'pnl'
+  | 'history'
+  | 'audit'
+  | 'security'
+  | 'server'
+  | 'settings';
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 
-const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }> = [
-  { id: 'overview', label: 'Panoramica', icon: LayoutDashboard },
-  { id: 'scanner', label: 'Scanner', icon: Radar },
-  { id: 'ai', label: 'AI 100', icon: Brain },
-  { id: 'wallet', label: 'Portafoglio', icon: Wallet },
-  { id: 'owner', label: 'Dettaglio padrone', icon: Crown },
-  { id: 'learning', label: 'Apprendimento', icon: Activity },
-  { id: 'security', label: 'Sicurezza', icon: Shield },
+const NAV_ITEMS: Array<{ id: TabId; label: string; group: string; icon: typeof LayoutDashboard }> = [
+  { id: 'overview', label: 'Command Center', group: 'Operazioni', icon: LayoutDashboard },
+  { id: 'opportunities', label: 'Profit Opportunities', group: 'Operazioni', icon: Zap },
+  { id: 'scanner', label: 'Solana Hunter', group: 'Operazioni', icon: Radar },
+  { id: 'owner', label: 'Morpho Flash Engine', group: 'Operazioni', icon: Crown },
+  { id: 'autonomous', label: 'Autonomous Execution', group: 'Operazioni', icon: Play },
+  { id: 'ai', label: 'AI 1000', group: 'Intelligenza', icon: Cpu },
+  { id: 'strategists', label: '12 Strategists', group: 'Intelligenza', icon: Brain },
+  { id: 'wallet', label: 'Real Wallet', group: 'Capitale', icon: Wallet },
+  { id: 'pnl', label: 'Profit & Loss', group: 'Capitale', icon: TrendingUp },
+  { id: 'history', label: 'Trade History', group: 'Capitale', icon: History },
+  { id: 'audit', label: 'Blockchain Audit', group: 'Sistema', icon: FileSearch },
+  { id: 'security', label: 'Risk Control', group: 'Sistema', icon: Shield },
+  { id: 'server', label: 'Server Monitor', group: 'Sistema', icon: Server },
+  { id: 'settings', label: 'Settings', group: 'Sistema', icon: Settings },
+];
+
+const MOBILE_TABS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }> = [
+  { id: 'overview', label: 'Home', icon: LayoutDashboard },
+  { id: 'opportunities', label: 'Profitto', icon: Zap },
+  { id: 'owner', label: 'Morpho', icon: Crown },
+  { id: 'ai', label: 'AI 1000', icon: Cpu },
+  { id: 'server', label: 'Server', icon: Activity },
 ];
 
 export default function App() {
@@ -71,6 +117,7 @@ export default function App() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [oneClickChecklist, setOneClickChecklist] = useState<OneClickChecklistItem[] | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
@@ -351,7 +398,7 @@ export default function App() {
         }
       }
 
-      const res = await fetch('/api/control/one-click-all', { method: 'POST' });
+      const res = await fetch('/api/control/autonomous-start', { method: 'POST' });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Impossibile avviare il sistema');
       setState(data.state);
@@ -838,338 +885,472 @@ export default function App() {
     }
   };
 
+  const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+  const navGroups = ['Operazioni', 'Intelligenza', 'Capitale', 'Sistema'];
+
+  const selectTab = (id: TabId) => {
+    setActiveTab(id);
+    setMobileMenuOpen(false);
+  };
+
   return (
-    <div className="min-h-screen bg-[#07080A] text-[#F2F4F7] flex flex-col">
-      {/* Clean 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 bg-[#07080A]/92 backdrop-blur-md border-b border-white/[0.08]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          {/* Zone 1: Single-line Wordmark */}
+    <div className="min-h-screen bg-[#050608] text-[#F2F4F7] flex">
+      {/* Desktop Left Sidebar — 14 Sections */}
+      <aside className="hidden lg:flex flex-col w-64 shrink-0 border-r border-white/[0.07] bg-[#07090D] sticky top-0 h-screen overflow-y-auto">
+        <div className="h-16 px-5 flex items-center border-b border-white/[0.07]">
           <button
-            onClick={() => setActiveTab('overview')}
-            className="font-display text-base sm:text-lg font-bold tracking-tight text-[#F2F4F7] whitespace-nowrap shrink-0 focus:outline-none"
+            type="button"
+            onClick={() => selectTab('overview')}
+            className="font-display text-base font-bold tracking-tight text-[#F2F4F7] whitespace-nowrap"
           >
             Phantom <span className="text-[#E8CA64]">Hunter AI</span>
           </button>
+        </div>
 
-          {/* Zone 2: Concise single-line nav links (desktop) */}
-          <nav aria-label="Navigazione principale" className="hidden md:flex items-center gap-4 lg:gap-6 text-xs lg:text-sm font-medium">
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                  activeTab === item.id
-                    ? 'border-[#D4AF37] text-[#F2F4F7]'
-                    : 'border-transparent text-[#9BA3B0] hover:text-[#F2F4F7]'
+        <nav aria-label="Navigazione sezioni" className="flex-1 px-3 py-4 space-y-5">
+          {navGroups.map((group) => (
+            <div key={group} className="space-y-1">
+              <p className="px-2.5 text-[10px] font-semibold tracking-wider text-[#6B7280] uppercase">
+                {group}
+              </p>
+              {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectTab(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#D4AF37]/14 text-[#E8CA64] border border-[#D4AF37]/30'
+                        : 'text-[#9BA3B0] hover:text-[#F2F4F7] hover:bg-white/[0.04] border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="p-4 border-t border-white/[0.07] space-y-1.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#9BA3B0]">Motore H24</span>
+            <span
+              className={`font-mono font-semibold inline-flex items-center gap-1.5 ${
+                state?.emergencyStop ? 'text-[#F87171]' : 'text-[#10B981]'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  state?.emergencyStop ? 'bg-[#EF4444]' : 'bg-[#10B981]'
                 }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
+              />
+              {state?.emergencyStop ? 'STOP' : 'ATTIVO'}
+            </span>
+          </div>
+          <p className="text-[11px] text-[#6B7280] leading-snug">
+            {state?.systemUptime?.totalWorkingMs
+              ? `Tempo attivo: ${fmtDuration(state.systemUptime.totalWorkingMs)}`
+              : 'Avvio in corso…'}
+          </p>
+        </div>
+      </aside>
 
-          {/* Zone 3: 1 Primary Action */}
+      {/* Mobile Drawer Navigation */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-[#07090D] border-r border-white/[0.1] h-full flex flex-col overflow-y-auto">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.08]">
+              <span className="font-display text-sm font-bold text-[#F2F4F7]">
+                Phantom <span className="text-[#E8CA64]">Hunter AI</span>
+              </span>
+              <button
+                type="button"
+                aria-label="Chiudi menu"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 text-[#9BA3B0] hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 space-y-4">
+              {navGroups.map((group) => (
+                <div key={group} className="space-y-1">
+                  <p className="px-2.5 text-[10px] font-semibold tracking-wider text-[#6B7280] uppercase">
+                    {group}
+                  </p>
+                  {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectTab(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-lg text-xs font-medium ${
+                          active
+                            ? 'bg-[#D4AF37]/15 text-[#E8CA64] border border-[#D4AF37]/30'
+                            : 'text-[#C7CDD8] hover:bg-white/[0.04]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Clean Top Header */}
+        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-[#050608]/92 backdrop-blur-md border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              aria-label="Apri menu sezioni"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-1.5 -ml-1.5 text-[#E8CA64] hover:text-white"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0 truncate text-xs sm:text-sm">
+              <span className="text-[#6B7280] hidden sm:inline">{currentNav.group} / </span>
+              <span className="font-display font-semibold text-[#F2F4F7]">{currentNav.label}</span>
+            </div>
+          </div>
+
           <button
+            type="button"
             onClick={() =>
               state?.operationalWallet.connectedAddress
-                ? setActiveTab('wallet')
+                ? selectTab('wallet')
                 : void handleConnectPhantom('operational')
             }
-            className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#D4AF37] text-[#050608] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0"
           >
             {state?.operationalWallet.connectedAddress
               ? fmtAddr(state.operationalWallet.connectedAddress, 4, 4)
               : 'Connetti Phantom'}
           </button>
-        </div>
-      </header>
+        </header>
 
-      {/* Main Content Viewport */}
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-5 pb-24 md:pb-10 space-y-5">
-        {loading || !state || !metrics ? (
-          <div className="panel-surface rounded-xl p-10 text-center space-y-2">
-            <p className="font-display text-sm font-semibold text-[#F2F4F7]">Avvio Phantom Hunter AI…</p>
-            <p className="text-xs text-[#7B8494]">Inizializzazione motore scanner, analizzatori e registro di sicurezza.</p>
-          </div>
-        ) : (
-          <>
-            {/* Workspace Control Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.07]">
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Mode segmented switch */}
-                <div className="inline-flex items-center p-1 rounded-lg bg-[#0D1015] border border-white/[0.08]" role="group" aria-label="Modalità operativa">
-                  <button
-                    onClick={() => void handleSaveConfig({ mode: 'paper' })}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-                      state.riskConfig.mode === 'paper'
-                        ? 'bg-[#1A202B] text-[#10B981]'
-                        : 'text-[#9BA3B0] hover:text-[#F2F4F7]'
-                    }`}
-                  >
-                    Paper Trading
-                  </button>
-                  <button
-                    onClick={() => void handleSaveConfig({ mode: 'live_assisted' })}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-                      state.riskConfig.mode === 'live_assisted'
-                        ? 'bg-[#1A202B] text-[#E8CA64]'
-                        : 'text-[#9BA3B0] hover:text-[#F2F4F7]'
-                    }`}
-                  >
-                    Live Assistito
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => void handleSaveConfig({ autoTradingEnabled: !state.riskConfig.autoTradingEnabled })}
-                  disabled={state.emergencyStop}
-                  className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                    state.riskConfig.autoTradingEnabled && !state.emergencyStop
-                      ? 'border-[#10B981]/40 bg-[#10B981]/10 text-[#10B981]'
-                      : 'border-white/[0.12] bg-[#0D1015] text-[#9BA3B0] hover:text-[#F2F4F7]'
-                  }`}
-                >
-                  Auto-Buy: {state.riskConfig.autoTradingEnabled && !state.emergencyStop ? 'Attivo' : 'Pausa'}
-                </button>
-
-                <button
-                  onClick={() => void handleStartAllSystems()}
-                  disabled={busyAction === 'start_all'}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap disabled:opacity-50"
-                >
-                  <Rocket className="w-3.5 h-3.5" />
-                  {busyAction === 'start_all'
-                    ? 'Avvio sistema…'
-                    : !state.emergencyStop &&
-                      state.riskConfig.autoTradingEnabled &&
-                      state.ownerFlash?.config.autoMonitorEnabled !== false
-                    ? 'Avvia Tutto · Attivo'
-                    : 'Avvia Tutto (Bot + Prestiti)'}
-                </button>
-              </div>
-
-              <button
-                onClick={() => void handleEmergencyStop(!state.emergencyStop)}
-                disabled={busyAction === 'emergency'}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  state.emergencyStop
-                    ? 'bg-[#10B981] text-[#052016] hover:bg-[#34D399]'
-                    : 'bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#F87171] hover:bg-[#EF4444] hover:text-white'
-                }`}
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                {state.emergencyStop ? 'Riattiva Bot' : 'Emergency Stop'}
-              </button>
+        {/* Main Content Viewport */}
+        <main className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10 space-y-5">
+          {loading || !state || !metrics ? (
+            <div className="panel-surface rounded-xl p-10 text-center space-y-2">
+              <p className="font-display text-sm font-semibold text-[#F2F4F7]">Avvio Phantom Hunter AI…</p>
+              <p className="text-xs text-[#7B8494]">Inizializzazione scanner, 1.000 IA quantitative e registro di sicurezza.</p>
             </div>
-
-            {state.emergencyStop && (
-              <EmergencyBanner
-                reason={state.emergencyStopReason}
-                onRearm={() => void handleEmergencyStop(false)}
-                busy={busyAction === 'emergency'}
-              />
-            )}
-
-            {state.ownerFlash?.scan?.status === 'GO' && state.ownerFlash.scan.opportunities[0] && (
-              <div className="rounded-xl border border-[#10B981]/50 bg-[#10B981]/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs min-w-0">
-                  <p className="font-semibold text-[#6EE7B7]">
-                    PRESTITO MORPHO GO TROVATO (+{fmtEur(state.ownerFlash.scan.opportunities[0].optimalNetEur)}) · {state.ownerFlash.scan.opportunities[0].pairLabel}
-                  </p>
-                  <p className="text-[#D1D5DB] mt-0.5 truncate">
-                    Prestito ottimale {state.ownerFlash.scan.opportunities[0].optimalSizeUsdg.toLocaleString('it-IT')} USDG (0% fee Morpho) pre-verificato.
-                  </p>
+          ) : (
+            <>
+              {/* Compact Workspace Toolbar */}
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-white/[0.07]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleStartAllSystems()}
+                    disabled={busyAction === 'start_all'}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-bold bg-[#D4AF37] text-[#050608] hover:bg-[#E8CA64] transition-colors disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                    <span className="truncate">
+                      {busyAction === 'start_all'
+                        ? 'Avvio autonomo…'
+                        : 'START PHANTOM HUNTER — AUTONOMOUS MODE'}
+                    </span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleExecuteOwnerFlashLoan(state.ownerFlash?.scan?.opportunities[0]?.id)}
-                  disabled={busyAction === 'owner_flash_exec'}
-                  className="px-4 py-2 rounded-lg text-xs font-bold bg-[#10B981] text-[#052016] hover:bg-[#34D399] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-                >
-                  {busyAction === 'owner_flash_exec' ? 'Simulazione…' : 'Firma Flash Loan GO'}
-                </button>
-              </div>
-            )}
 
-            {(() => {
-              const awaiting = state.pendingLiveOrders.filter((o) => o.status === 'AWAITING_SIGNATURE');
-              if (awaiting.length === 0) return null;
-              const nextOrder = awaiting.find((o) => o.side === 'SELL') ?? awaiting[0];
-              return (
-                <div className="rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center justify-between sm:justify-end gap-2">
+                  <div
+                    className="inline-flex items-center p-0.5 rounded-lg bg-[#0B0E13] border border-white/[0.08]"
+                    role="group"
+                    aria-label="Modalità operativa"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveConfig({ mode: 'paper' })}
+                      className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                        state.riskConfig.mode === 'paper'
+                          ? 'bg-[#171C26] text-[#10B981]'
+                          : 'text-[#9BA3B0] hover:text-[#F2F4F7]'
+                      }`}
+                    >
+                      Paper
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveConfig({ mode: 'live_assisted' })}
+                      className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                        state.riskConfig.mode === 'live_assisted'
+                          ? 'bg-[#171C26] text-[#E8CA64]'
+                          : 'text-[#9BA3B0] hover:text-[#F2F4F7]'
+                      }`}
+                    >
+                      Live
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleEmergencyStop(!state.emergencyStop)}
+                    disabled={busyAction === 'emergency'}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      state.emergencyStop
+                        ? 'bg-[#10B981] text-[#052016] hover:bg-[#34D399]'
+                        : 'bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#F87171] hover:bg-[#EF4444] hover:text-white'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    {state.emergencyStop ? 'Riattiva Bot' : 'Emergency Stop'}
+                  </button>
+                </div>
+              </div>
+
+              {state.emergencyStop && (
+                <EmergencyBanner
+                  reason={state.emergencyStopReason}
+                  onRearm={() => void handleEmergencyStop(false)}
+                  busy={busyAction === 'emergency'}
+                />
+              )}
+
+              {state.ownerFlash?.scan?.status === 'GO' && state.ownerFlash.scan.opportunities[0] && (
+                <div className="rounded-xl border border-[#10B981]/50 bg-[#10B981]/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs min-w-0">
-                    <p className="font-semibold text-[#E8CA64]">
-                      {nextOrder.side === 'SELL' ? 'Uscita / Take Profit pronto per firma Phantom' : 'Opportunità Live pronta per firma Phantom'}: {nextOrder.symbol} ({fmtEur(nextOrder.amountEur)})
+                    <p className="font-semibold text-[#6EE7B7]">
+                      PRESTITO MORPHO GO TROVATO (+{fmtEur(state.ownerFlash.scan.opportunities[0].optimalNetEur)}) · {state.ownerFlash.scan.opportunities[0].pairLabel}
                     </p>
-                    <p className="text-[#D1D5DB] mt-0.5 truncate">{nextOrder.reason}</p>
+                    <p className="text-[#D1D5DB] mt-0.5 truncate">
+                      Prestito ottimale {state.ownerFlash.scan.opportunities[0].optimalSizeUsdg.toLocaleString('it-IT')} USDG (0% fee Morpho) pre-verificato.
+                    </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleAuthorizeLiveOrder(nextOrder)}
-                    disabled={busyAction === nextOrder.id}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                    onClick={() => void handleExecuteOwnerFlashLoan(state.ownerFlash?.scan?.opportunities[0]?.id)}
+                    disabled={busyAction === 'owner_flash_exec'}
+                    className="px-4 py-2 rounded-lg text-xs font-bold bg-[#10B981] text-[#052016] hover:bg-[#34D399] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
                   >
-                    {busyAction === nextOrder.id ? 'Preparazione…' : nextOrder.side === 'SELL' ? 'Chiudi in Phantom' : 'Firma in Phantom'}
+                    {busyAction === 'owner_flash_exec' ? 'Simulazione…' : 'Firma Flash Loan GO'}
                   </button>
                 </div>
-              );
-            })()}
+              )}
 
-            {toast && (
-              <div
-                role="status"
-                className={`rounded-lg px-4 py-2.5 text-xs font-medium border ${
-                  toast.kind === 'ok'
-                    ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#6EE7B7]'
-                    : 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#FCA5A5]'
-                }`}
-              >
-                {toast.text}
-              </div>
-            )}
+              {toast && (
+                <div
+                  role="status"
+                  className={`rounded-lg px-4 py-2.5 text-xs font-medium border ${
+                    toast.kind === 'ok'
+                      ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#6EE7B7]'
+                      : 'bg-[#EF4444]/10 border-[#EF4444]/30 text-[#FCA5A5]'
+                  }`}
+                >
+                  {toast.text}
+                </div>
+              )}
 
-            {activeTab === 'overview' && (
-              <OverviewView
-                state={state}
-                metrics={metrics}
-                autoSigner={autoSigner}
-                onManualSell={(id, f) => void handleManualSell(id, f)}
-                onOpenScanner={() => setActiveTab('scanner')}
-                onOpenOwner={() => setActiveTab('owner')}
-                onOpenWallet={() => setActiveTab('wallet')}
-                onStartAllSystems={() => void handleStartAllSystems()}
-                onAuthorizeLiveOrder={handleAuthorizeLiveOrder}
-                onStudyCouncil={() => void handleStudyCouncil()}
-                onInspectToken={(mint) => {
-                  setSelectedAiMint(mint);
-                  setActiveTab('ai');
-                }}
-                oneClickChecklist={oneClickChecklist}
-                busyAction={busyAction}
-              />
-            )}
+              {activeTab === 'overview' && (
+                <OverviewView
+                  state={state}
+                  metrics={metrics}
+                  autoSigner={autoSigner}
+                  onManualSell={(id, f) => void handleManualSell(id, f)}
+                  onOpenScanner={() => selectTab('scanner')}
+                  onOpenOwner={() => selectTab('owner')}
+                  onOpenWallet={() => selectTab('wallet')}
+                  onStartAllSystems={() => void handleStartAllSystems()}
+                  onAuthorizeLiveOrder={handleAuthorizeLiveOrder}
+                  onStudyCouncil={() => void handleStudyCouncil()}
+                  onInspectToken={(mint) => {
+                    setSelectedAiMint(mint);
+                    selectTab('ai');
+                  }}
+                  oneClickChecklist={oneClickChecklist}
+                  busyAction={busyAction}
+                />
+              )}
 
-            {activeTab === 'scanner' && (
-              <ScannerView
-                tokens={evaluatedTokens}
-                state={state}
-                onScanNow={() => void handleScanNow()}
-                onEnrichToken={(mint) => void handleEnrichToken(mint)}
-                onPaperBuy={(mint, amt) => void handlePaperBuy(mint, amt)}
-                onLiveSwapBuy={handleLiveSwapBuy}
-                onInspectAi={(mint) => {
-                  setSelectedAiMint(mint);
-                  setActiveTab('ai');
-                }}
-                scanning={scanning}
-                busyMint={busyAction}
-              />
-            )}
+              {activeTab === 'opportunities' && (
+                <UltimateOpportunitiesView
+                  onOpenOwner={() => selectTab('owner')}
+                  onOpenScanner={() => selectTab('scanner')}
+                />
+              )}
 
-            {activeTab === 'ai' && (
-              <AiView
-                tokens={evaluatedTokens}
-                selectedMint={selectedAiMint}
-                detailToken={aiTokenDetail}
-                loadingDetail={loadingAiDetail}
-                onSelectMint={setSelectedAiMint}
-                aiInsights={state.aiInsights}
-                aiCouncil={state.aiCouncil}
-                onStudyCouncil={() => void handleStudyCouncil()}
-                studyingCouncil={busyAction === 'council'}
-                geminiAvailable={geminiAvailable}
-                onRequestGemini={(mint) => void handleRequestGeminiToken(mint)}
-                geminiBusy={busyAction === 'gemini'}
-                geminiError={aiError}
-              />
-            )}
+              {activeTab === 'scanner' && (
+                <ScannerView
+                  tokens={evaluatedTokens}
+                  state={state}
+                  onScanNow={() => void handleScanNow()}
+                  onEnrichToken={(mint) => void handleEnrichToken(mint)}
+                  onPaperBuy={(mint, amt) => void handlePaperBuy(mint, amt)}
+                  onLiveSwapBuy={handleLiveSwapBuy}
+                  onInspectAi={(mint) => {
+                    setSelectedAiMint(mint);
+                    selectTab('ai');
+                  }}
+                  scanning={scanning}
+                  busyMint={busyAction}
+                />
+              )}
 
-            {activeTab === 'wallet' && (
-              <WalletView
-                state={state}
-                autoSigner={autoSigner}
-                onConnectPhantom={(role) => void handleConnectPhantom(role)}
-                onWatchPublicAddress={(addr) => void handleWatchPublicAddress(addr)}
-                onSyncWallet={() => void handleSyncWallet()}
-                onDisconnectPhantom={() => void handleDisconnectPhantom()}
-                busy={busyAction === 'wallet'}
-                walletError={walletError}
-              />
-            )}
+              {activeTab === 'owner' && (
+                <OwnerDetailView
+                  state={state}
+                  autoSigner={autoSigner}
+                  onConnectEvmPhantom={() => void handleConnectEvmPhantom()}
+                  onVerifyOwnerState={(payload) => void handleVerifyOwnerState(payload)}
+                  onDeployContract={(owner, minEur) => void handleDeployOwnerContract(owner, minEur)}
+                  onAutoDeployContract={() => void handleAutoDeployOwnerContract()}
+                  onScanRobinhood={() => void handleScanRobinhood()}
+                  onExecuteFlashLoan={(oppId) => void handleExecuteOwnerFlashLoan(oppId)}
+                  busyAction={busyAction}
+                />
+              )}
 
-            {activeTab === 'owner' && (
-              <OwnerDetailView
-                state={state}
-                autoSigner={autoSigner}
-                onConnectEvmPhantom={() => void handleConnectEvmPhantom()}
-                onVerifyOwnerState={(payload) => void handleVerifyOwnerState(payload)}
-                onDeployContract={(owner, minEur) => void handleDeployOwnerContract(owner, minEur)}
-                onAutoDeployContract={() => void handleAutoDeployOwnerContract()}
-                onScanRobinhood={() => void handleScanRobinhood()}
-                onExecuteFlashLoan={(oppId) => void handleExecuteOwnerFlashLoan(oppId)}
-                busyAction={busyAction}
-              />
-            )}
+              {activeTab === 'autonomous' && (
+                <AutonomousExecutionView
+                  state={state}
+                  autoSigner={autoSigner}
+                  checklist={oneClickChecklist}
+                  onStartAutonomous={() => void handleStartAllSystems()}
+                  onEmergencyStop={(a) => void handleEmergencyStop(a)}
+                  onAuthorizeLiveOrder={handleAuthorizeLiveOrder}
+                  busyAction={busyAction}
+                />
+              )}
 
-            {activeTab === 'learning' && (
-              <LearningView
-                state={state}
-                metrics={metrics}
-                backtestResult={backtestResult}
-                onRunBacktest={(p) => void handleRunBacktest(p)}
-                onRequestLearningReport={() => void handleRequestLearningReport()}
-                geminiAvailable={geminiAvailable}
-                busyBacktest={busyAction === 'backtest'}
-                busyAi={busyAction === 'gemini_learn'}
-                aiError={aiError}
-              />
-            )}
+              {activeTab === 'ai' && (
+                <AiView
+                  tokens={evaluatedTokens}
+                  selectedMint={selectedAiMint}
+                  detailToken={aiTokenDetail}
+                  loadingDetail={loadingAiDetail}
+                  onSelectMint={setSelectedAiMint}
+                  aiInsights={state.aiInsights}
+                  aiCouncil={state.aiCouncil}
+                  onStudyCouncil={() => void handleStudyCouncil()}
+                  studyingCouncil={busyAction === 'council'}
+                  geminiAvailable={geminiAvailable}
+                  onRequestGemini={(mint) => void handleRequestGeminiToken(mint)}
+                  geminiBusy={busyAction === 'gemini'}
+                  geminiError={aiError}
+                />
+              )}
 
-            {activeTab === 'security' && (
-              <SecurityView
-                state={state}
-                onSaveConfig={(patch) => void handleSaveConfig(patch)}
-                onToggleEmergencyStop={(a) => void handleEmergencyStop(a)}
-                onResetPaper={() => void handleResetPaper()}
-                busy={busyAction !== null}
-              />
-            )}
-          </>
-        )}
-      </main>
+              {activeTab === 'strategists' && (
+                <div className="space-y-5">
+                  <AiCouncilSection
+                    council={state.aiCouncil}
+                    onStudyNow={() => void handleStudyCouncil()}
+                    onInspectToken={(mint) => {
+                      setSelectedAiMint(mint);
+                      selectTab('ai');
+                    }}
+                    busy={busyAction === 'council'}
+                  />
+                  <LearningView
+                    state={state}
+                    metrics={metrics}
+                    backtestResult={backtestResult}
+                    onRunBacktest={(p) => void handleRunBacktest(p)}
+                    onRequestLearningReport={() => void handleRequestLearningReport()}
+                    geminiAvailable={geminiAvailable}
+                    busyBacktest={busyAction === 'backtest'}
+                    busyAi={busyAction === 'gemini_learn'}
+                    aiError={aiError}
+                  />
+                </div>
+              )}
 
-      {/* Quiet Desktop Footer */}
-      <footer className="hidden md:block border-t border-white/[0.06] py-4 px-6 text-center text-xs text-[#6B7280]">
-        Phantom Hunter AI · Nessuna promessa di guadagni garantiti · I test live su Solana e Robinhood Chain comportano rischio operativo.
-      </footer>
+              {activeTab === 'wallet' && (
+                <WalletView
+                  state={state}
+                  autoSigner={autoSigner}
+                  onConnectPhantom={(role) => void handleConnectPhantom(role)}
+                  onWatchPublicAddress={(addr) => void handleWatchPublicAddress(addr)}
+                  onSyncWallet={() => void handleSyncWallet()}
+                  onDisconnectPhantom={() => void handleDisconnectPhantom()}
+                  busy={busyAction === 'wallet'}
+                  walletError={walletError}
+                />
+              )}
 
-      {/* Responsive Android Bottom Tab Bar */}
+              {activeTab === 'pnl' && <PnLView state={state} metrics={metrics} />}
+
+              {activeTab === 'history' && (
+                <TradeHistoryView
+                  state={state}
+                  onManualSell={(id, f) => void handleManualSell(id, f)}
+                  busyAction={busyAction}
+                />
+              )}
+
+              {activeTab === 'audit' && <BlockchainAuditView />}
+
+              {activeTab === 'security' && (
+                <SecurityView
+                  state={state}
+                  onSaveConfig={(patch) => void handleSaveConfig(patch)}
+                  onToggleEmergencyStop={(a) => void handleEmergencyStop(a)}
+                  onResetPaper={() => void handleResetPaper()}
+                  busy={busyAction !== null}
+                />
+              )}
+
+              {activeTab === 'server' && <ServerMonitorView />}
+
+              {activeTab === 'settings' && (
+                <SettingsView
+                  state={state}
+                  onSaveConfig={(patch) => void handleSaveConfig(patch)}
+                  onResetPaper={() => void handleResetPaper()}
+                  busyAction={busyAction}
+                />
+              )}
+            </>
+          )}
+        </main>
+
+        {/* Quiet Desktop Footer */}
+        <footer className="hidden lg:block border-t border-white/[0.06] py-4 px-6 text-center text-xs text-[#6B7280]">
+          Phantom Hunter AI · Nessuna promessa di guadagni garantiti · I test live su Solana e Robinhood Chain comportano rischio operativo.
+        </footer>
+      </div>
+
+      {/* Compact Mobile Bottom Tab Bar (≤15% viewport height) */}
       <nav
-        aria-label="Navigazione mobile"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0A0C10]/95 backdrop-blur-md border-t border-white/[0.1] pb-safe"
+        aria-label="Navigazione mobile rapida"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#07090D]/96 backdrop-blur-md border-t border-white/[0.1] pb-safe"
       >
-        <div className="grid grid-cols-7">
-          {NAV_ITEMS.map((item) => {
+        <div className="grid grid-cols-5">
+          {MOBILE_TABS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                type="button"
+                onClick={() => selectTab(item.id)}
                 className={`flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] transition-colors ${
                   active ? 'text-[#E8CA64]' : 'text-[#7B8494]'
                 }`}
               >
                 <Icon className="w-4 h-4" />
-                <span className="truncate max-w-full px-0.5">
-                  {item.id === 'overview'
-                    ? 'Home'
-                    : item.id === 'learning'
-                    ? 'Analisi'
-                    : item.id === 'owner'
-                    ? 'Padrone'
-                    : item.label}
-                </span>
+                <span className="truncate max-w-full px-0.5">{item.label}</span>
               </button>
             );
           })}

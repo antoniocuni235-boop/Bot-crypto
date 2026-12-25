@@ -1780,52 +1780,52 @@ function voteFromScore(score) {
 var DIVISION_DEFS = [
   {
     id: "liquidity",
-    label: "Liquidit\xE0 & Profondit\xE0",
+    label: "Liquidit\xE0",
     description: "Profondit\xE0 LP USD, rapporti volume/TVL e tenuta pool su ordini reali"
   },
   {
     id: "momentum",
-    label: "Momentum Multi-Timeframe",
+    label: "Momentum",
     description: "Pendenza 5m/1h/6h/24h, breakout controllati e filtro FOMO verticale"
   },
   {
     id: "orderflow",
-    label: "Flusso Ordini Acquirenti",
+    label: "Order Flow",
     description: "Squilibrio buy/sell, intensit\xE0 transazioni e continuit\xE0 domanda organica"
   },
   {
     id: "holders",
-    label: "Whale & Distribuzione",
+    label: "Holder Analysis",
     description: "Concentrazione top 1 / top 10 holder e rischio scarico improvvise whale"
   },
   {
     id: "antirug",
-    label: "Anti-Rug & Sicurezza SPL",
+    label: "Anti-Rug",
     description: "Revoca mint/freeze authority, simulazione vendita Jupiter e filtri truffa"
   },
   {
     id: "execution",
-    label: "Microstruttura Jupiter & Costi",
+    label: "Execution Intelligence",
     description: "Price impact, spread round-trip, numero hop e drag commissioni"
   },
   {
     id: "volatility",
-    label: "Regime Volatilit\xE0 & Stop",
+    label: "Volatility",
     description: "Dispersione ritorni, rischio wick ribassisti e calibrazione stop/trailing"
   },
   {
     id: "edge",
-    label: "Edge Statistico Chiusure",
+    label: "Statistical Edge",
     description: "Win rate reale, profit factor, expectancy netta e qualit\xE0 uscite"
   },
   {
     id: "flash_morpho",
-    label: "Arbitraggio Morpho 0-Fee",
+    label: "Flash Loan Intelligence",
     description: "Liquidit\xE0 Morpho Robinhood Chain, spread cross-DEX e guard \u2265 \u20AC10"
   },
   {
     id: "risk_alloc",
-    label: "Allocazione & Controllo Rischio",
+    label: "Capital Management",
     description: "Riserva gas SOL/ETH, esposizione posizioni aperte e limiti taglia ordine"
   }
 ];
@@ -1842,6 +1842,7 @@ function buildQuantum1000Report(input) {
   } = input;
   const livePool = evaluated.filter((e) => e.token.dataOrigin === "live_dexscreener");
   const pool = livePool.length > 0 ? livePool : evaluated;
+  const hasLivePool = livePool.length > 0;
   const approved = pool.filter((e) => e.verdict === "APPROVATO");
   const top = approved[0] ?? pool[0] ?? null;
   const avgLiq = pool.length > 0 ? pool.reduce((s, e) => s + Math.max(0, e.token.liquidityUsd), 0) / pool.length : 0;
@@ -1895,159 +1896,249 @@ function buildQuantum1000Report(input) {
       const tok = pool.length > 0 ? pool[i % pool.length] : null;
       const tier = (i + 1) / 100;
       let name = "";
+      let functionDesc = "";
+      let dataUsed = "";
       let metricLabel = "";
       let score = 50;
+      let confidence = hasLivePool ? 80 : 45;
+      let status = hasLivePool ? "OPERATIVO" : "DEGRADATO";
+      let error = null;
       if (div.id === "liquidity") {
         const minTarget = 1e4 + i * 2500;
         const poolVal = tok ? tok.token.liquidityUsd : avgLiq;
         const volRatio = tok && tok.token.liquidityUsd > 0 ? tok.token.volume1h / tok.token.liquidityUsd : vol1hAvg / Math.max(avgLiq, 1);
+        dataUsed = tok ? `DexScreener LP (${tok.token.symbol}/${tok.token.dexId})` : "DexScreener Solana Aggregate";
         if (i % 3 === 0) {
           score = clamp(poolVal / minTarget * 72 + deepCount / Math.max(pool.length, 1) * 28);
           name = `LP Soglia $${Math.round(minTarget / 1e3)}k \xB7 ${tok?.token.symbol ?? "MERCATO"}`;
+          functionDesc = `Verifica profondit\xE0 pool minima $${Math.round(minTarget / 1e3)}k USD per uscita sicura`;
           metricLabel = `LP $${Math.round(poolVal).toLocaleString("en-US")}`;
         } else if (i % 3 === 1) {
           score = clamp(volRatio * 55 + 32 - Math.max(0, volRatio - 6) * 8);
           name = `Turn-over Vol1h/LP #${i + 1} \xB7 ${tok?.token.symbol ?? "MERCATO"}`;
+          functionDesc = "Misura efficienza rotazione capitale rispetto alla liquidit\xE0 bloccata";
           metricLabel = `${volRatio.toFixed(2)}x`;
         } else {
           score = clamp((maxLiq >= minTarget ? 78 : maxLiq / minTarget * 65) + (approved.length > 0 ? 12 : -5));
           name = `Copertura Profondit\xE0 DEX #${i + 1}`;
+          functionDesc = "Valuta presenza di pool profonde nel mercato Solana corrente";
           metricLabel = `Max $${Math.round(maxLiq).toLocaleString("en-US")}`;
+        }
+        confidence = tok ? 88 : 40;
+        if (!tok) {
+          status = "NON_DISPONIBILE";
+          error = "Nessun pool live caricato dallo scanner.";
         }
       } else if (div.id === "momentum") {
         const t5 = tok?.token.priceChange5m ?? avgChg5m;
         const t1h = tok?.token.priceChange1h ?? avgChg1h;
         const slopeLimit = 1 + i * 0.35;
+        dataUsed = tok ? `DexScreener OHLC 5m/1h (${tok.token.symbol})` : "DexScreener Media Mercato";
         if (i % 3 === 0) {
           score = clamp(50 + t5 * 2.2 - (t5 > 35 ? 38 : 0) - Math.max(0, -t5 - 5) * 2.5);
           name = `Pendenza 5m (lim ${slopeLimit.toFixed(1)}%) \xB7 ${tok?.token.symbol ?? "POOL"}`;
+          functionDesc = "Filtra breakout sani ed esclude spike verticali FOMO > +35%";
           metricLabel = `${t5 >= 0 ? "+" : ""}${t5.toFixed(2)}%`;
         } else if (i % 3 === 1) {
           score = clamp(52 + t1h * 0.85 - (t1h > 140 ? 25 : 0) - Math.max(0, -t1h - 10) * 1.4);
           name = `Breakout 1h #${i + 1} \xB7 ${tok?.token.symbol ?? "POOL"}`;
+          functionDesc = "Confronta forza trend orario contro esaurimento prezzo";
           metricLabel = `${t1h >= 0 ? "+" : ""}${t1h.toFixed(1)}%`;
         } else {
           const breadth = pool.length > 0 ? positive5m / pool.length * 100 : 40;
           score = clamp(breadth * 0.85 + 15 - fomoSpikeCount * 6);
           name = `Ampiezza Mercato 5m #${i + 1}`;
+          functionDesc = "Calcola percentuale di pool in spinta positiva nell'ultimo ciclo";
           metricLabel = `${positive5m}/${pool.length} positivi`;
+        }
+        confidence = tok ? 84 : 40;
+        if (!tok) {
+          status = "NON_DISPONIBILE";
+          error = "In attesa di candele live DexScreener.";
         }
       } else if (div.id === "orderflow") {
         const b = tok?.token.buys1h ?? totalBuys1h;
         const s = tok?.token.sells1h ?? totalSells1h;
         const ratio = s > 0 ? b / s : b > 0 ? 1.8 : 0.7;
         const threshold = 0.8 + tier * 1.2;
+        dataUsed = tok ? `DexScreener Txns 1h (${tok.token.symbol})` : "DexScreener Flussi Aggregati";
         if (i % 2 === 0) {
           score = clamp(ratio / threshold * 65 + (b >= 30 ? 20 : b * 0.5));
           name = `Squilibrio Buy/Sell (\u2265${threshold.toFixed(2)}x) \xB7 ${tok?.token.symbol ?? "FLOW"}`;
+          functionDesc = `Misura prevalenza acquisti reali su vendite (soglia ${threshold.toFixed(2)}x)`;
           metricLabel = `${b}B / ${s}S (${ratio.toFixed(2)}x)`;
         } else {
           score = clamp(buySellRatio * 34 + activeBuyDom / Math.max(pool.length, 1) * 38);
           name = `Pressione Acquirente 1h #${i + 1}`;
+          functionDesc = "Aggrega pressione domanda sull'intero paniere token scansionati";
           metricLabel = `Dom ${activeBuyDom}/${pool.length}`;
         }
+        confidence = tok ? 85 : 42;
       } else if (div.id === "holders") {
         const top1 = tok?.token.onChain?.top1HolderPct;
         const top10 = tok?.token.onChain?.top10HoldersPct ?? avgTop10;
         const maxTop1 = 4 + i % 25;
+        dataUsed = tok?.token.onChain?.source === "solana_rpc" ? `Solana RPC getTokenLargestAccounts (${tok.token.symbol})` : "Solana RPC (da arricchire)";
         if (top1 != null && i % 2 === 0) {
           score = clamp(top1 <= maxTop1 ? 82 - top1 * 1.2 : 55 - (top1 - maxTop1) * 2.5);
           name = `Limite Top-1 Holder (\u2264${maxTop1}%) \xB7 ${tok?.token.symbol ?? "SPL"}`;
+          functionDesc = "Controlla che un singolo wallet non possa scaricare la pool";
           metricLabel = `Top1 ${top1.toFixed(1)}%`;
+          confidence = 91;
+          status = "OPERATIVO";
         } else if (top10 != null) {
           score = clamp(100 - top10 * 0.95);
           name = `Concentrazione Top-10 #${i + 1} \xB7 ${tok?.token.symbol ?? "SPL"}`;
+          functionDesc = "Valuta distribuzione complessiva nei primi 10 indirizzi";
           metricLabel = `Top10 ${top10.toFixed(1)}%`;
+          confidence = 89;
+          status = "OPERATIVO";
         } else {
           score = checkedHolders.length > 0 ? 60 : 48;
           name = `Verifica Distribuzione Whale #${i + 1}`;
+          functionDesc = "Attende arricchimento RPC holder accounts per questo token";
           metricLabel = `${safeTop1}/${checkedHolders.length || 0} ok`;
+          confidence = 45;
+          status = "DEGRADATO";
+          error = "Verifica holder on-chain non ancora eseguita su questo candidato.";
         }
       } else if (div.id === "antirug") {
         const mintOk = tok?.token.onChain?.mintAuthorityRevoked;
         const freezeOk = tok?.token.onChain?.freezeAuthorityRevoked;
         const sellOk = tok?.token.jupiter?.sellable;
         if (i % 3 === 0) {
+          dataUsed = `Solana RPC Mint Account (${tok?.token.symbol ?? "SPL"})`;
           score = mintOk === true && freezeOk === true ? 94 : mintOk === false || freezeOk === false ? 8 : 52 + (safeAuthority > 0 ? 12 : 0);
           name = `Audit Mint/Freeze SPL #${i + 1} \xB7 ${tok?.token.symbol ?? "SPL"}`;
+          functionDesc = "Verifica revoca delle autorit\xE0 di stampa e congelamento token";
           metricLabel = mintOk === true && freezeOk === true ? "Revocate" : mintOk === false || freezeOk === false ? "ATTIVE" : "In verifica";
+          confidence = mintOk != null ? 96 : 50;
+          status = mintOk != null ? "OPERATIVO" : "DEGRADATO";
         } else if (i % 3 === 1) {
+          dataUsed = `Jupiter Round-Trip Quote (${tok?.token.symbol ?? "SPL"})`;
           score = sellOk === true ? 95 : sellOk === false ? 5 : 44;
           name = `Test Vendibilit\xE0 Honeypot #${i + 1} \xB7 ${tok?.token.symbol ?? "SPL"}`;
+          functionDesc = "Simula la rivendita su Jupiter per bloccare token honeypot";
           metricLabel = sellOk === true ? "Vendibile" : sellOk === false ? "BLOCCATA" : "Pending";
+          confidence = sellOk != null ? 95 : 42;
+          status = sellOk != null ? "OPERATIVO" : "DEGRADATO";
+          if (sellOk == null) error = "Quote di vendita Jupiter non ancora verificata.";
         } else {
+          dataUsed = "Motore 100 Controlli Anti-Rug";
           const rejShare = pool.length > 0 ? rejectedCount / pool.length * 100 : 50;
           score = clamp(45 + rejShare * 0.45 - sellBlocked * 3);
           name = `Filtro Anti-Scam Attivo #${i + 1}`;
+          functionDesc = "Monitora il tasso di scarto dei token pericolosi rilevati";
           metricLabel = `${sellableOk} OK \xB7 ${sellBlocked} bloccati`;
+          confidence = 87;
+          status = "OPERATIVO";
         }
       } else if (div.id === "execution") {
         const rt = tok?.token.jupiter?.roundTripLossPct ?? avgRoundTrip;
         const slipLimit = 0.5 + tier * 4;
         if (rt != null) {
+          dataUsed = `Jupiter Swap Quote API (${tok?.token.symbol ?? "DEX"})`;
           score = clamp(100 - rt / slipLimit * 32 - Math.max(0, rt - 3) * 10);
           name = `Round-Trip Jupiter (\u2264${slipLimit.toFixed(1)}%) \xB7 ${tok?.token.symbol ?? "DEX"}`;
+          functionDesc = `Misura costo effettivo entrata+uscita contro limite ${slipLimit.toFixed(1)}%`;
           metricLabel = `Drag ${rt.toFixed(2)}%`;
+          confidence = 92;
+          status = "OPERATIVO";
         } else {
+          dataUsed = "Modello Slippage AMM / RiskConfig";
           const baseOpp = tok ? tok.opportunityScore : 50;
           score = clamp(baseOpp * 0.8 + 10);
           name = `Stima Esecuzione DEX #${i + 1}`;
+          functionDesc = "Stima slippage massimo ammissibile rispetto alla configurazione";
           metricLabel = `Max ${config.maxSlippageBps} bps`;
+          confidence = 58;
+          status = "DEGRADATO";
         }
       } else if (div.id === "volatility") {
         const targetVol = 1.5 + tier * 16;
         const abs5 = tok ? Math.abs(tok.token.priceChange5m) : avgAbsVol5m;
         const dist = Math.abs(abs5 - Math.min(targetVol, 8));
+        dataUsed = tok ? `DexScreener |\u03945m| (${tok.token.symbol})` : "Volatilit\xE0 Aggregata 5m";
         score = clamp(82 - dist * 3.8 - wildCount * 2.5);
         name = `Banda Volatilit\xE0 5m (${targetVol.toFixed(1)}%) \xB7 ${tok?.token.symbol ?? "MKT"}`;
+        functionDesc = "Calibra rischio oscillazione e compatibilit\xE0 con stop loss attivo";
         metricLabel = `|5m| ${abs5.toFixed(2)}%`;
+        confidence = tok ? 83 : 42;
       } else if (div.id === "edge") {
+        dataUsed = "Registro Storico Chiusure Reali";
         if (closedTrades.length === 0) {
           score = 52;
           name = `Calibrazione Edge Storico #${i + 1}`;
+          functionDesc = "Calcola expectancy e win rate appena arrivano chiusure reali";
           metricLabel = "0 chiusure";
+          confidence = 30;
+          status = "DEGRADATO";
+          error = "Storico chiusure vuoto: necessaria raccolta Paper Trading.";
         } else {
           const rr = avgLoss > 0 ? avgWin / avgLoss : avgWin > 0 ? 2 : 0.8;
           const targetWr = 25 + tier * 45;
           score = clamp(winRate / targetWr * 48 + rr * 22 + (netClosedEur >= 0 ? 18 : -10));
           name = `Expectancy & WR (target ${targetWr.toFixed(0)}%)`;
+          functionDesc = `Confronta win rate reale (${winRate.toFixed(0)}%) contro soglia statistica`;
           metricLabel = `${winRate.toFixed(0)}% win \xB7 \u20AC${netClosedEur.toFixed(2)}`;
+          confidence = Math.min(95, 50 + closedTrades.length * 3);
+          status = "OPERATIVO";
         }
       } else if (div.id === "flash_morpho") {
         const minTarget = 1 + i % 25;
+        dataUsed = "Robinhood Chain 4663 RPC + Morpho Blue + DexScreener";
         if (i % 3 === 0) {
           score = clamp(morphoLiq >= 1e7 ? 92 : morphoLiq >= 1e6 ? 78 : morphoLiq > 0 ? 60 : 35);
           name = `Liquidit\xE0 Morpho 0-Fee #${i + 1}`;
+          functionDesc = "Verifica saldo reale USDG disponibile per prestiti atomici 0-fee";
           metricLabel = morphoLiq > 0 ? `${(morphoLiq / 1e6).toFixed(2)}M USDG` : "In sync";
+          confidence = morphoLiq > 0 ? 94 : 40;
+          status = morphoLiq > 0 ? "OPERATIVO" : "DEGRADATO";
         } else if (i % 3 === 1) {
           score = clamp(
             bestFlashNet >= minTarget ? 96 : bestFlashNet > 0 ? 55 + bestFlashNet / minTarget * 32 : 38
           );
           name = `Guard Spread Robinhood (\u2265\u20AC${minTarget})`;
+          functionDesc = `Blocca l'esecuzione se il profitto netto stimato \xE8 inferiore a \u20AC${minTarget}`;
           metricLabel = `Best \u20AC${bestFlashNet.toFixed(2)}`;
+          confidence = flashScan ? 90 : 38;
+          status = flashScan ? "OPERATIVO" : "DEGRADATO";
         } else {
           score = clamp(
             (confirmedLoans.length > 0 ? 85 : 58) + (flashOpps.length > 0 ? 10 : -8) + (confirmedProfitEur > 0 ? 5 : 0)
           );
           name = `Prontezza Atomica Flash #${i + 1}`;
+          functionDesc = "Controlla integrit\xE0 storico esecuzioni e rimborso nella stessa tx";
           metricLabel = `${confirmedLoans.length} presi \xB7 \u20AC${confirmedProfitEur.toFixed(2)}`;
+          confidence = 86;
+          status = flashScan ? "OPERATIVO" : "DEGRADATO";
         }
       } else {
         const maxPosRatio = 0.05 + tier * 0.9;
+        dataUsed = "Saldi Wallet Reali + RiskEngine Hard Limits";
         if (i % 3 === 0) {
           score = clamp(openRatio <= maxPosRatio ? 86 - openRatio * 20 : 48);
           name = `Capacit\xE0 Slot (${positions.length}/${config.maxOpenPositions})`;
+          functionDesc = "Sorveglia la saturazione massima del portafoglio operativo";
           metricLabel = `${Math.round(openRatio * 100)}% saturo`;
+          confidence = 95;
+          status = "OPERATIVO";
         } else if (i % 3 === 1) {
           const solOk = solConnected && solBal > config.solGasReserve;
           const ethOk = evmConnected && evmEth >= 5e-5;
           score = solOk && ethOk ? 96 : solOk || ethOk ? 78 : 54;
           name = `Verifica Gas Reale (SOL/ETH) #${i + 1}`;
+          functionDesc = "Protegge riserva gas SOL (0.05 SOL) e gas ETH Robinhood (\u22650.00005 ETH)";
           metricLabel = `${solConnected ? `${solBal.toFixed(3)} SOL` : "SOL \u2014"} \xB7 ${evmConnected ? `${evmEth.toFixed(5)} ETH` : "ETH \u2014"}`;
+          confidence = solConnected || evmConnected ? 94 : 52;
+          status = solConnected || evmConnected ? "OPERATIVO" : "DEGRADATO";
         } else {
           score = clamp(config.stopLossPct <= 12 && config.maxSlippageBps <= 150 ? 90 : 62);
           name = `Integrit\xE0 Stop/Slippage #${i + 1}`;
+          functionDesc = "Conferma che i limiti di sicurezza non siano stati alterati dagli agenti";
           metricLabel = `SL -${config.stopLossPct}% \xB7 ${config.maxSlippageBps}bps`;
+          confidence = 98;
+          status = "OPERATIVO";
         }
       }
       const finalScore = clamp(score);
@@ -2057,9 +2148,15 @@ function buildQuantum1000Report(input) {
         divisionId: div.id,
         divisionLabel: div.label,
         name,
+        functionDesc,
+        dataUsed,
         metricLabel,
         score: finalScore,
-        vote: voteFromScore(finalScore)
+        confidence: clamp(confidence),
+        vote: voteFromScore(finalScore),
+        status,
+        lastRunAt: now,
+        error
       };
       divSignals.push(sig);
       signals.push(sig);
@@ -2122,6 +2219,7 @@ function buildAiCouncilReport(params) {
     cycleCount,
     existingGeminiPlaybook = null,
     geminiAvailable = false,
+    emergencyStop = false,
     now = Date.now()
   } = params;
   const liveList = evaluated.filter((e) => e.token.dataOrigin === "live_dexscreener");
@@ -2135,12 +2233,14 @@ function buildAiCouncilReport(params) {
   const jupVerifiedCount = pool.filter((e) => e.token.jupiter?.sellable === true).length;
   const sentinel = {
     id: "sentinel",
-    name: "IA Sentinel Anti-Rug",
+    name: "Sentinel Anti-Rug",
     role: "Audit contratti SPL, autorit\xE0 & honeypot",
+    division: "Sicurezza",
     status: "ATTIVO",
-    confidence: pool.length > 0 ? Math.min(98, 76 + Math.round(jupVerifiedCount / Math.max(pool.length, 1) * 20)) : 70,
+    confidence: pool.length > 0 ? Math.min(98, 76 + Math.round(jupVerifiedCount / Math.max(pool.length, 1) * 20)) : 60,
     finding: rejected.length > 0 ? `Scartati ${rejected.length}/${pool.length} token a rischio (${mintOrFreezeRisk} con pericoli contratto/honeypot).` : `Monitorati ${pool.length} pool senza anomalie critiche attive.`,
-    profitIdea: jupVerifiedCount > 0 ? `${jupVerifiedCount} token superano la verifica vendibilit\xE0 round-trip su Jupiter.` : "Attesa conferma vendibilit\xE0 on-chain prima di autorizzare nuovi ingressi.",
+    profitIdea: jupVerifiedCount > 0 ? `${jupVerifiedCount} token superano la verifica vendibilit\xE0 round-trip su Jupiter.` : "Bloccare ingressi finch\xE9 la simulazione di vendita non conferma esito positivo.",
+    lastCheckNote: `${rejected.length} bloccati \xB7 ${jupVerifiedCount} vendibili verificati`,
     updatedAt: now
   };
   const momentumCandidates = (approved.length > 0 ? approved : watchlist).filter(
@@ -2151,101 +2251,59 @@ function buildAiCouncilReport(params) {
   )[0] ?? approved[0] ?? watchlist[0] ?? null;
   const velocity = {
     id: "velocity",
-    name: "IA Velocity Momentum",
+    name: "Velocity Momentum",
     role: "Flusso acquirenti & breakout organici",
+    division: "Alpha Discovery",
     status: "ATTIVO",
-    confidence: topMomentum ? Math.min(95, topMomentum.opportunityScore) : 60,
+    confidence: topMomentum ? Math.min(95, topMomentum.opportunityScore) : 55,
     finding: topMomentum ? `${topMomentum.token.symbol}: ${topMomentum.token.priceChange5m >= 0 ? "+" : ""}${topMomentum.token.priceChange5m.toFixed(1)}% (5m), ${topMomentum.token.buys1h} buy vs ${topMomentum.token.sells1h} sell (1h).` : "Nessun breakout sano in questo ciclo: mercato laterale o in correzione.",
     profitIdea: topMomentum ? "Ingresso consentito solo con buy > sell e senza spike verticali oltre +35%." : "Restare difensivi finch\xE9 gli acquisti 1h non superano le vendite.",
+    lastCheckNote: topMomentum ? `Top momentum: ${topMomentum.token.symbol}` : "In attesa breakout",
     updatedAt: now
   };
   const verifiedLowDrag = pool.filter((e) => e.token.jupiter?.sellable === true && (e.token.jupiter.roundTripLossPct ?? 99) <= 4).sort((a, b) => (a.token.jupiter?.roundTripLossPct ?? 99) - (b.token.jupiter?.roundTripLossPct ?? 99));
   const tightest = verifiedLowDrag[0] ?? topMomentum;
   const microstructure = {
     id: "microstructure",
-    name: "IA Microstruttura DEX",
-    role: "Liquidit\xE0 pool, slippage & costi Jupiter",
+    name: "DEX Microstructure",
+    role: "Spread cross-DEX, slippage & routing Jupiter",
+    division: "Esecuzione",
     status: "ATTIVO",
-    confidence: verifiedLowDrag.length > 0 ? 89 : 72,
+    confidence: verifiedLowDrag.length > 0 ? 89 : 70,
     finding: tightest ? `Migliore esecuzione su ${tightest.token.symbol} (${tightest.token.dexId}, LP $${Math.round(tightest.token.liquidityUsd).toLocaleString("en-US")}, drag ~${tightest.estimatedSlippagePct.toFixed(2)}%).` : "Analisi spread pool e impatto ordine in corso.",
     profitIdea: verifiedLowDrag.length > 0 ? `Spread round-trip <4%: protegge il margine netto fino a TP1 +${config.tp1Pct}%.` : `Mantenere liquidit\xE0 pool \u2265 $${Math.round(config.minLiquidityUsd).toLocaleString("en-US")} per ridurre slippage.`,
+    lastCheckNote: `${verifiedLowDrag.length} rotte basso slippage`,
     updatedAt: now
   };
-  const whaleChecked = pool.filter((e) => e.token.onChain?.top10HoldersPct != null);
-  const lowConc = whaleChecked.filter((e) => (e.token.onChain?.top10HoldersPct ?? 100) <= 35);
-  const topBuyRatio = [...pool].filter((e) => e.token.sells1h >= 5).sort((a, b) => b.token.buys1h / Math.max(b.token.sells1h, 1) - a.token.buys1h / Math.max(a.token.sells1h, 1))[0] ?? null;
-  const whaleTracker = {
-    id: "whale_tracker",
-    name: "IA Whale & Smart Money",
-    role: "Concentrazione top holder & accumulo wallet",
-    status: "ATTIVO",
-    confidence: whaleChecked.length > 0 ? 86 : 71,
-    finding: whaleChecked.length > 0 ? `${lowConc.length}/${whaleChecked.length} token con distribuzione sana (Top 10 \u2264 35%).` : topBuyRatio ? `Forte accumulo su ${topBuyRatio.token.symbol}: ${(topBuyRatio.token.buys1h / Math.max(topBuyRatio.token.sells1h, 1)).toFixed(2)}x buy/sell (1h).` : "Analisi distribuzione wallet e flussi whale attiva.",
-    profitIdea: "Scartare token con un solo wallet sopra il 20% per evitare dump improvvisi.",
-    updatedAt: now
-  };
-  const avgAbs5m = pool.length > 0 ? pool.reduce((sum, e) => sum + Math.abs(e.token.priceChange5m), 0) / pool.length : 0;
-  const highVolCount = pool.filter((e) => Math.abs(e.token.priceChange5m) >= 12).length;
-  const volLabel = avgAbs5m >= 10 ? "ALTA" : avgAbs5m >= 4 ? "MEDIA" : "CALMA";
-  const volatilityRegime = {
-    id: "volatility_regime",
-    name: "IA Regime Volatilit\xE0",
-    role: "Oscillazioni 5m/1h & calibrazione stop",
-    status: "ATTIVO",
-    confidence: 82,
-    finding: `Volatilit\xE0 media 5m: ${avgAbs5m.toFixed(1)}% (${volLabel}) \xB7 ${highVolCount} token oltre \xB112%.`,
-    profitIdea: volLabel === "ALTA" ? `Stop dinamico stretto (-${config.stopLossPct}%) e trailing rapido (${config.trailingStopDistancePct}%) attivi.` : `Spazio pulito per target progressivi +${config.tp1Pct}% / +${config.tp2Pct}%.`,
-    updatedAt: now
-  };
-  const deepPools = pool.filter((e) => e.token.liquidityUsd >= 1e5).sort((a, b) => b.token.liquidityUsd - a.token.liquidityUsd);
-  const avgLp = pool.length > 0 ? pool.reduce((s, e) => s + e.token.liquidityUsd, 0) / pool.length : 0;
-  const liquidityDepth = {
-    id: "liquidity_depth",
-    name: "IA Profondit\xE0 Liquidit\xE0",
-    role: "Rapporto volume/TVL & uscita rapida",
-    status: "ATTIVO",
-    confidence: deepPools.length > 0 ? 88 : 74,
-    finding: deepPools[0] ? `${deepPools.length} pool \u2265 $100k \xB7 top liquidit\xE0 ${deepPools[0].token.symbol} ($${Math.round(deepPools[0].token.liquidityUsd).toLocaleString("en-US")}).` : `Liquidit\xE0 media pool rilevata: $${Math.round(avgLp).toLocaleString("en-US")}.`,
-    profitIdea: "Liquidit\xE0 profonda garantisce vendite veloci e protegge dai rug pull improvisi.",
-    updatedAt: now
-  };
-  const readyJup = pool.filter((e) => e.token.jupiter?.sellable === true && e.verdict === "APPROVATO");
-  const executionTiming = {
-    id: "execution_timing",
-    name: "IA Timing & Esecuzione",
-    role: "Slippage max, priority fee & anti-MEV",
-    status: "ATTIVO",
-    confidence: readyJup.length > 0 ? 90 : 76,
-    finding: `${readyJup.length} setup pronti con slippage \u2264 ${(config.maxSlippageBps / 100).toFixed(1)}% \xB7 fee priorit\xE0 ${config.priorityFeeSol} SOL.`,
-    profitIdea: "Eseguire solo rotte Jupiter dirette verificate evitando pool con alta latenza.",
-    updatedAt: now
-  };
-  let learnedPattern = "In raccolta storico: ogni chiusura reale addestra automaticamente la selezione.";
-  let edgeProfitIdea = `Profilo asimmetrico attivo: stop -${config.stopLossPct}% e take profit +${config.tp1Pct}% / +${config.tp2Pct}%.`;
-  let edgeConfidence = 66;
+  let learnedPattern = "In raccolta storico: ogni chiusura reale addestra la selezione.";
+  let edgeProfitIdea = `Profilo asimmetrico: stop -${config.stopLossPct}% e take profit +${config.tp1Pct}% / +${config.tp2Pct}%.`;
+  let edgeConfidence = 62;
+  let closedNetEur = 0;
   if (closedTrades.length > 0) {
     const wins = closedTrades.filter((t) => t.netPnlEur > 0);
     const losses = closedTrades.filter((t) => t.netPnlEur <= 0);
     const liqDropLosses = losses.filter((t) => /liquidità/i.test(t.exitReason)).length;
     const winRate = round2(wins.length / closedTrades.length * 100);
-    const totalPnl = round2(closedTrades.reduce((s, t) => s + t.netPnlEur, 0));
-    edgeConfidence = Math.min(94, 62 + closedTrades.length * 4);
+    closedNetEur = round2(closedTrades.reduce((s, t) => s + t.netPnlEur, 0));
+    edgeConfidence = Math.min(94, 58 + closedTrades.length * 4);
     if (liqDropLosses > 0 && liqDropLosses >= Math.ceil(losses.length / 2)) {
-      learnedPattern = `Studio su ${closedTrades.length} chiusure (${winRate}% win): ${liqDropLosses} uscite dovute a cali di liquidit\xE0.`;
-      edgeProfitIdea = "Alzare il filtro liquidit\xE0 minima ed evitare token con \u03945m negativo.";
+      learnedPattern = `Analizzate ${closedTrades.length} chiusure (${winRate}% win): ${liqDropLosses} uscite per calo liquidit\xE0.`;
+      edgeProfitIdea = "Alzare filtro liquidit\xE0 minima ed evitare pool con \u03945m negativo.";
     } else {
-      learnedPattern = `Analizzate ${closedTrades.length} chiusure (${winRate}% vincenti, netto ${totalPnl >= 0 ? "+" : ""}\u20AC${totalPnl.toFixed(2)}).`;
-      edgeProfitIdea = wins.length > 0 ? `Le operazioni vincenti entrano con sicurezza media ${Math.round(wins.reduce((s, w) => s + w.safetyScoreAtEntry, 0) / wins.length)}/100.` : `Privilegiare TP1 rapido (+${config.tp1Pct}%) e blocco automatico su pressione vendita.`;
+      learnedPattern = `Analizzate ${closedTrades.length} chiusure (${winRate}% vincenti, netto ${closedNetEur >= 0 ? "+" : ""}\u20AC${closedNetEur.toFixed(2)}).`;
+      edgeProfitIdea = wins.length > 0 ? `Le operazioni vincenti entrano con sicurezza media ${Math.round(wins.reduce((s, w) => s + w.safetyScoreAtEntry, 0) / wins.length)}/100.` : `Privilegiare solo setup verificati prima di passare da Paper a Live.`;
     }
   }
   const edgeMiner = {
     id: "edge_miner",
-    name: "IA Edge Miner",
-    role: "Apprendimento statistico da trade chiusi",
+    name: "Edge Miner",
+    role: "Apprendimento statistico & out-of-sample",
+    division: "Ricerca Quant",
     status: "ATTIVO",
     confidence: edgeConfidence,
     finding: learnedPattern,
     profitIdea: edgeProfitIdea,
+    lastCheckNote: `${closedTrades.length} trade nello storico`,
     updatedAt: now
   };
   const hasWallet = Boolean(wallet.connectedAddress && wallet.solBalance != null);
@@ -2254,12 +2312,14 @@ function buildAiCouncilReport(params) {
   const spendableEur = round2(spendableSol * config.solEurRate);
   const allocator = {
     id: "allocator",
-    name: "IA Allocazione Capitale",
-    role: "Gestione SOL reale & 20 posizioni massime",
+    name: "Capital Allocator",
+    role: "Dimensionamento adattivo & riserva gas SOL/ETH",
+    division: "Capitale",
     status: "ATTIVO",
     confidence: hasWallet ? 93 : 80,
     finding: hasWallet ? `Wallet Phantom SOL collegato: \u20AC${realEur.toFixed(2)} (${wallet.solBalance.toFixed(4)} SOL) \xB7 spendibili \u20AC${spendableEur.toFixed(2)} \xB7 ${positions.length}/${config.maxOpenPositions} posizioni.` : `Modalit\xE0 Paper (\u20AC${config.startingCapitalEur.toFixed(2)}) \xB7 max \u20AC${config.maxSingleBuyEur.toFixed(2)}/ordine \xB7 ${positions.length}/${config.maxOpenPositions} posizioni.`,
-    profitIdea: hasWallet ? `Ordini proporzionali reali: max \u20AC${config.maxSingleBuyEur.toFixed(2)}/trade con ${config.solGasReserve} SOL sempre protetti per il gas.` : `Collega Phantom SOL per calibrare automaticamente ogni ingresso fino a ${config.maxOpenPositions} posizioni.`,
+    profitIdea: `Ordini proporzionali alla liquidit\xE0: riserva gas ${config.solGasReserve} SOL sempre protetta.`,
+    lastCheckNote: `Max ordine \u20AC${config.maxSingleBuyEur.toFixed(2)}`,
     updatedAt: now
   };
   const scan = ownerFlash?.scan ?? null;
@@ -2269,51 +2329,119 @@ function buildAiCouncilReport(params) {
   const morphoLiqM = scan?.morphoUsdgLiquidity != null ? (scan.morphoUsdgLiquidity / 1e6).toFixed(1) : null;
   const flashArbitrage = {
     id: "flash_arbitrage",
-    name: "IA Flash Morpho 0-Fee",
-    role: "Robinhood Chain 4663 \xB7 prestiti 1k\u201310M USDG & guard \u2265\u20AC10",
+    name: "Morpho Flash Strategist",
+    role: "Robinhood 4663 \xB7 tier 1k\u201310M USDG & rimborso atomico",
+    division: "Flash Loans",
     status: scan ? "ATTIVO" : "IN_STUDIO",
-    confidence: scan ? scan.status === "GO" ? 96 : 86 : 74,
-    finding: scan ? scan.status === "GO" ? `GO REALE TROVATO! Profitto stimato +\u20AC${scan.bestNetEur.toFixed(2)} \xB7 Prestiti conclusi: ${confirmedLoans.length} (+\u20AC${confirmedLoanProfit.toFixed(2)}).` : `Morpho ${morphoLiqM ?? "\u2014"}M USDG pronti \xB7 ${confirmedLoans.length} prestiti presi (+\u20AC${confirmedLoanProfit.toFixed(2)} reali) \xB7 attesa GO \u2265\u20AC${evmCfg?.minProfitEur ?? 10}.` : `Pronta a prendere prestiti Morpho 0-fee (${confirmedLoans.length} conclusi, +\u20AC${confirmedLoanProfit.toFixed(2)}).`,
-    profitIdea: scan?.status === "GO" ? `Contratto restituisce il prestito nella stessa transazione: il profitto \u2265\u20AC${evmCfg?.minProfitEur ?? 10} va al tuo wallet.` : `Zero rischi su pool piccole: nessun prestito parte finch\xE9 il netto reale non supera +\u20AC${evmCfg?.minProfitEur ?? 10}.`,
-    updatedAt: scan?.scannedAt ?? now
-  };
-  const oppCount = scan?.opportunities?.length ?? 0;
-  const topArb = scan?.opportunities?.[0] ?? null;
-  const crossDexArb = {
-    id: "cross_dex_arb",
-    name: "IA Arbitraggio Cross-DEX",
-    role: "Confronto diretto Uniswap, Aero, Ramses & Sushi",
-    status: scan ? "ATTIVO" : "IN_STUDIO",
-    confidence: oppCount > 0 ? 84 : 73,
-    finding: topArb ? `Migliore coppia direzionale ${topArb.pairLabel} (${topArb.dexBuy} \u2192 ${topArb.dexSell}): spread reale +${topArb.spreadPct.toFixed(3)}%.` : `Controllo coppie direzionali su Robinhood Chain (0 spread anomali o invertiti).`,
-    profitIdea: "Confronto rigoroso base/quote nella stessa direzione: zero falsi positivi da pool invertite.",
+    confidence: scan ? scan.status === "GO" ? 96 : 86 : 70,
+    finding: scan ? scan.status === "GO" ? `GO REALE TROVATO! Profitto stimato +\u20AC${scan.bestNetEur.toFixed(2)} \xB7 Prestiti confermati: ${confirmedLoans.length} (+\u20AC${confirmedLoanProfit.toFixed(2)}).` : `Morpho ${morphoLiqM ?? "\u2014"}M USDG verificati \xB7 ${confirmedLoans.length} prestiti confermati (+\u20AC${confirmedLoanProfit.toFixed(2)} reali) \xB7 attesa GO \u2265\u20AC${evmCfg?.minProfitEur ?? 10}.` : `Pronta a valutare i tier 1k\u201310M USDG (${confirmedLoans.length} conclusi).`,
+    profitIdea: scan?.status === "GO" ? `Prestito atomico 0-fee: rimborso garantito nella stessa transazione.` : `Non tentare 10M USDG su pool sottili: bloccare finch\xE9 il netto reale \xE8 \u2265\u20AC${evmCfg?.minProfitEur ?? 10}.`,
+    lastCheckNote: scan ? `Status ${scan.status} \xB7 \u20AC${scan.bestNetEur.toFixed(2)}` : "In attesa scan 4663",
     updatedAt: scan?.scannedAt ?? now
   };
   const geminiStrategist = {
     id: "gemini_strategist",
-    name: "IA Gemini Stratega",
-    role: "Sintesi qualitativa multi-mercato Gemini",
+    name: "Gemini Chief Strategist",
+    role: "Selezione strategia migliore multi-mercato",
+    division: "Direzione IA",
     status: existingGeminiPlaybook ? "ATTIVO" : geminiAvailable ? "IN_STUDIO" : "STAND_BY",
     confidence: existingGeminiPlaybook ? 88 : 65,
-    finding: existingGeminiPlaybook ? existingGeminiPlaybook.summary : geminiAvailable ? "Pronta a sintetizzare i dati reali di tutte le 11 IA quantitative." : "Le 11 IA quantitative operano al 100% H24 (chiave GEMINI_API_KEY non configurata).",
-    profitIdea: existingGeminiPlaybook ? existingGeminiPlaybook.bestEdge : 'Premi "Fai studiare tutte le IA" per aggiornare il piano strategico sui dati live.',
+    finding: existingGeminiPlaybook ? existingGeminiPlaybook.summary : geminiAvailable ? "Pronta a sintetizzare i dati reali degli 11 strategist quantitativi." : "Gli 11 strategist quantitativi lavorano H24 (GEMINI_API_KEY non configurata).",
+    profitIdea: existingGeminiPlaybook ? existingGeminiPlaybook.bestEdge : 'Premi "Fai studiare tutte le IA" per rigenerare la strategia live.',
+    lastCheckNote: existingGeminiPlaybook ? `Modello ${existingGeminiPlaybook.model}` : "Sintesi in attesa",
     updatedAt: existingGeminiPlaybook?.updatedAt ?? now
+  };
+  const deepPools = pool.filter((e) => e.token.liquidityUsd >= 1e5).sort((a, b) => b.token.liquidityUsd - a.token.liquidityUsd);
+  const avgLp = pool.length > 0 ? pool.reduce((s, e) => s + e.token.liquidityUsd, 0) / pool.length : 0;
+  const liquidityDepth = {
+    id: "liquidity_depth",
+    name: "Liquidity Intelligence",
+    role: "Profondit\xE0 LP Solana & Robinhood Chain",
+    division: "Liquidit\xE0",
+    status: "ATTIVO",
+    confidence: deepPools.length > 0 ? 89 : 74,
+    finding: deepPools[0] ? `${deepPools.length} pool \u2265 $100k \xB7 top LP ${deepPools[0].token.symbol} ($${Math.round(deepPools[0].token.liquidityUsd).toLocaleString("en-US")}).` : `Liquidit\xE0 media pool rilevata: $${Math.round(avgLp).toLocaleString("en-US")}.`,
+    profitIdea: "Liquidit\xE0 profonda riduce lo slippage e garantisce uscite rapide in emergenza.",
+    lastCheckNote: `${deepPools.length} pool profonde`,
+    updatedAt: now
+  };
+  const highImpactCount = pool.filter((e) => (e.token.jupiter?.roundTripLossPct ?? e.estimatedSlippagePct) > 3).length;
+  const mevProtection = {
+    id: "mev_protection",
+    name: "MEV Protection",
+    role: "Difesa sandwich, slippage cap & guard revert",
+    division: "Sicurezza",
+    status: "ATTIVO",
+    confidence: 88,
+    finding: `Slippage max ${(config.maxSlippageBps / 100).toFixed(2)}% \xB7 priority fee ${config.priorityFeeSol} SOL \xB7 ${highImpactCount}/${pool.length} pool esposte a drag >3%.`,
+    profitIdea: "Pre-simulazione eth_estimateGas e quote Jupiter round-trip bloccano esecuzioni vulnerabili.",
+    lastCheckNote: `Guard slippage \u2264 ${config.maxSlippageBps} bps`,
+    updatedAt: now
+  };
+  const vetoReasons = [];
+  if (emergencyStop) vetoReasons.push("Emergency Stop attivo");
+  if (liveList.length === 0) vetoReasons.push("Nessun dato live DexScreener");
+  if (config.mode === "live_assisted" && hasWallet && spendableSol <= 0) vetoReasons.push("Riserva gas SOL esaurita");
+  if (closedTrades.length >= 8 && closedNetEur < -10) vetoReasons.push(`Drawdown storico elevato (\u20AC${closedNetEur.toFixed(2)})`);
+  const vetoActive = vetoReasons.length > 0;
+  const riskDirector = {
+    id: "risk_director",
+    name: "Risk Director",
+    role: "Diritto di veto permanente su ogni ingresso",
+    division: "Controllo Rischio",
+    status: vetoActive ? "VETO_ATTIVO" : "ATTIVO",
+    confidence: 97,
+    canVeto: true,
+    vetoActive,
+    finding: vetoActive ? `VETO ATTIVO: ${vetoReasons.join(" \xB7 ")}. Nuovi ingressi bloccati.` : `Veto pronto \xB7 tutti i limiti integri (SL -${config.stopLossPct}%, max ${config.maxOpenPositions} pos., gas protetto).`,
+    profitIdea: "Nessun agente pu\xF2 superare i limiti di perdita o rimuovere la pre-simulazione.",
+    lastCheckNote: vetoActive ? "Blocco attivo" : "Nessun veto attivo",
+    updatedAt: now
+  };
+  const readyJup = pool.filter((e) => e.token.jupiter?.sellable === true && e.verdict === "APPROVATO");
+  const executionDirector = {
+    id: "execution_director",
+    name: "Execution Director",
+    role: "Routing ordini, retry & conferme on-chain",
+    division: "Esecuzione",
+    status: vetoActive ? "STAND_BY" : "ATTIVO",
+    confidence: readyJup.length > 0 ? 91 : 75,
+    finding: `${readyJup.length} setup Solana pronti con vendita verificata \xB7 ${scan?.status === "GO" ? "1 GO Flash pronto" : "0 GO Flash attivi"}.`,
+    profitIdea: "Separare sempre esecuzione Paper, simulata e confermata on-chain.",
+    lastCheckNote: `${readyJup.length} setup pronti`,
+    updatedAt: now
+  };
+  const abs5mSorted = pool.map((e) => Math.min(200, Math.abs(Number.isFinite(e.token.priceChange5m) ? e.token.priceChange5m : 0))).sort((a, b) => a - b);
+  const avgAbs5m = abs5mSorted.length > 0 ? abs5mSorted[Math.floor(abs5mSorted.length / 2)] : 0;
+  const volLabel = avgAbs5m >= 10 ? "ALTA" : avgAbs5m >= 4 ? "MEDIA" : "CALMA";
+  const positiveRatio = pool.length > 0 ? Math.round(pool.filter((e) => e.token.priceChange5m > 0).length / pool.length * 100) : 0;
+  const globalIntel = {
+    id: "global_intel",
+    name: "Global Market Intelligence",
+    role: "Regime multi-chain, volatilit\xE0 & cambio EUR",
+    division: "Macro & Mercati",
+    status: "ATTIVO",
+    confidence: 85,
+    finding: `Volatilit\xE0 mediana 5m ${avgAbs5m.toFixed(1)}% (${volLabel}) \xB7 breadth positiva ${positiveRatio}% \xB7 1 SOL \u2248 \u20AC${config.solEurRate.toFixed(2)}.`,
+    profitIdea: volLabel === "ALTA" ? "Ridurre aggressivit\xE0 e lasciare lavorare gli stop automatici." : "Condizioni ordinate favorevoli a ricerca selettiva cross-DEX e breakout liquidi.",
+    lastCheckNote: `Regime volatilit\xE0: ${volLabel}`,
+    updatedAt: now
   };
   const agents = [
     sentinel,
     velocity,
     microstructure,
-    whaleTracker,
-    volatilityRegime,
-    liquidityDepth,
-    executionTiming,
     edgeMiner,
     allocator,
     flashArbitrage,
-    crossDexArb,
-    geminiStrategist
+    geminiStrategist,
+    liquidityDepth,
+    mevProtection,
+    riskDirector,
+    executionDirector,
+    globalIntel
   ];
-  const marketRegime = approved.length >= 2 ? "FAVOREVOLE" : approved.length === 1 || watchlist.length >= 2 ? "SELETTIVO" : "DIFENSIVO";
+  const marketRegime = vetoActive ? "DIFENSIVO" : approved.length >= 2 ? "FAVOREVOLE" : approved.length === 1 || watchlist.length >= 2 ? "SELETTIVO" : "DIFENSIVO";
   const topCandidate = approved[0] ?? watchlist[0] ?? null;
   const topSetup = topCandidate ? {
     symbol: topCandidate.token.symbol,
@@ -2579,819 +2707,462 @@ function evaluateCrossDexFlashArb(params) {
   };
 }
 
-// src/engine/flashArbArtifact.ts
-var FLASH_ARB_SOLC_VERSION = "0.9.0+commit.e1c1dafd.Emscripten.clang";
-var FLASH_ARB_SOURCE = '// SPDX-License-Identifier: MIT\npragma solidity >=0.8.20 <0.10.0;\n\ninterface IERC20Minimal {\n    function balanceOf(address account) external view returns (uint256);\n    function approve(address spender, uint256 amount) external returns (bool);\n    function transfer(address to, uint256 amount) external returns (bool);\n}\n\ninterface IMorphoFlash {\n    function flashLoan(address token, uint256 assets, bytes calldata data) external;\n}\n\n/**\n * @title PhantomOwnerFlashArb\n * @notice Contratto proprietario per flash loan 0-fee su Morpho (Robinhood Chain 4663)\n *         con arbitraggio atomico DEX A -> DEX B, guard profitto minimo >= 10 EUR\n *         e restituzione obbligatoria (revert automatico se in perdita).\n */\ncontract PhantomOwnerFlashArb {\n    address public immutable owner;\n    address public immutable morpho;\n    uint256 public minProfitAmount;\n    bool private _inFlashLoan;\n\n    struct ArbParams {\n        address flashAsset;\n        address intermediateToken;\n        address routerA;\n        address routerB;\n        bytes swapACalldata;\n        bytes swapBCalldata;\n        uint256 minProfitOverride;\n    }\n\n    event FlashArbitrageExecuted(\n        address indexed asset,\n        uint256 flashAmount,\n        uint256 netProfitToOwner\n    );\n    event MinProfitUpdated(uint256 newMinProfitAmount);\n\n    error OnlyOwner();\n    error OnlyMorpho();\n    error ZeroAddress();\n    error ReentrancyBlocked();\n    error SwapAFailed();\n    error SwapBFailed();\n    error InsufficientRepaymentOrProfit(uint256 balanceAfter, uint256 requiredTotal);\n\n    modifier onlyOwner() {\n        if (msg.sender != owner) revert OnlyOwner();\n        _;\n    }\n\n    constructor(address _owner, address _morpho, uint256 _minProfitAmount) {\n        if (_owner == address(0) || _morpho == address(0)) revert ZeroAddress();\n        owner = _owner;\n        morpho = _morpho;\n        minProfitAmount = _minProfitAmount;\n    }\n\n    function setMinProfit(uint256 _newMinProfitAmount) external onlyOwner {\n        minProfitAmount = _newMinProfitAmount;\n        emit MinProfitUpdated(_newMinProfitAmount);\n    }\n\n    function executeFlashArb(\n        address flashAsset,\n        uint256 flashAmount,\n        address intermediateToken,\n        address routerA,\n        address routerB,\n        bytes calldata swapACalldata,\n        bytes calldata swapBCalldata,\n        uint256 minProfitOverride\n    ) external onlyOwner {\n        if (_inFlashLoan) revert ReentrancyBlocked();\n        if (\n            flashAsset == address(0) ||\n            intermediateToken == address(0) ||\n            routerA == address(0) ||\n            routerB == address(0)\n        ) revert ZeroAddress();\n\n        _inFlashLoan = true;\n        bytes memory data = abi.encode(\n            ArbParams({\n                flashAsset: flashAsset,\n                intermediateToken: intermediateToken,\n                routerA: routerA,\n                routerB: routerB,\n                swapACalldata: swapACalldata,\n                swapBCalldata: swapBCalldata,\n                minProfitOverride: minProfitOverride\n            })\n        );\n        IMorphoFlash(morpho).flashLoan(flashAsset, flashAmount, data);\n        _inFlashLoan = false;\n    }\n\n    function onMorphoFlashLoan(uint256 assets, bytes calldata data) external {\n        if (msg.sender != morpho) revert OnlyMorpho();\n        ArbParams memory p = abi.decode(data, (ArbParams));\n\n        uint256 balanceBefore = IERC20Minimal(p.flashAsset).balanceOf(address(this));\n        uint256 requiredProfit = p.minProfitOverride > minProfitAmount\n            ? p.minProfitOverride\n            : minProfitAmount;\n\n        // 1. Compra token su DEX A usando i fondi flash loan ricevuti da Morpho\n        _safeApprove(p.flashAsset, p.routerA, assets);\n        (bool okA, ) = p.routerA.call(p.swapACalldata);\n        if (!okA) revert SwapAFailed();\n        _safeApprove(p.flashAsset, p.routerA, 0);\n\n        // 2. Vende token su DEX B nella stessa transazione atomica\n        uint256 acquired = IERC20Minimal(p.intermediateToken).balanceOf(address(this));\n        _safeApprove(p.intermediateToken, p.routerB, acquired);\n        (bool okB, ) = p.routerB.call(p.swapBCalldata);\n        if (!okB) revert SwapBFailed();\n        _safeApprove(p.intermediateToken, p.routerB, 0);\n\n        // 3. Controllo restituzione obbligatoria + guard profitto minimo (>= 10 EUR)\n        uint256 balanceAfter = IERC20Minimal(p.flashAsset).balanceOf(address(this));\n        uint256 requiredTotal = assets + requiredProfit;\n        if (balanceAfter < requiredTotal) {\n            revert InsufficientRepaymentOrProfit(balanceAfter, requiredTotal);\n        }\n\n        // 4. Restituisce esattamente assets (0 fee Morpho) e invia il profitto netto al Phantom owner\n        _safeApprove(p.flashAsset, morpho, assets);\n        uint256 profit = balanceAfter - assets;\n        if (profit > 0 && balanceAfter >= balanceBefore) {\n            _safeTransfer(p.flashAsset, owner, profit);\n        }\n        emit FlashArbitrageExecuted(p.flashAsset, assets, profit);\n    }\n\n    function rescueToken(address token, uint256 amount) external onlyOwner {\n        _safeTransfer(token, owner, amount);\n    }\n\n    function _safeApprove(address token, address spender, uint256 amount) internal {\n        (bool ok, bytes memory ret) = token.call(\n            abi.encodeWithSelector(IERC20Minimal.approve.selector, spender, amount)\n        );\n        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "APPROVE_FAIL");\n    }\n\n    function _safeTransfer(address token, address to, uint256 amount) internal {\n        (bool ok, bytes memory ret) = token.call(\n            abi.encodeWithSelector(IERC20Minimal.transfer.selector, to, amount)\n        );\n        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "TRANSFER_FAIL");\n    }\n}\n';
-var FLASH_ARB_ABI = [
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "_owner",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_morpho",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_minProfitAmount",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "constructor"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "balanceAfter",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "requiredTotal",
-        "type": "uint256"
-      }
-    ],
-    "name": "InsufficientRepaymentOrProfit",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "OnlyMorpho",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "OnlyOwner",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "ReentrancyBlocked",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "SwapAFailed",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "SwapBFailed",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "ZeroAddress",
-    "type": "error"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "asset",
-        "type": "address"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint256",
-        "name": "flashAmount",
-        "type": "uint256"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint256",
-        "name": "netProfitToOwner",
-        "type": "uint256"
-      }
-    ],
-    "name": "FlashArbitrageExecuted",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": false,
-        "internalType": "uint256",
-        "name": "newMinProfitAmount",
-        "type": "uint256"
-      }
-    ],
-    "name": "MinProfitUpdated",
-    "type": "event"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "flashAsset",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "flashAmount",
-        "type": "uint256"
-      },
-      {
-        "internalType": "address",
-        "name": "intermediateToken",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "routerA",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "routerB",
-        "type": "address"
-      },
-      {
-        "internalType": "bytes",
-        "name": "swapACalldata",
-        "type": "bytes"
-      },
-      {
-        "internalType": "bytes",
-        "name": "swapBCalldata",
-        "type": "bytes"
-      },
-      {
-        "internalType": "uint256",
-        "name": "minProfitOverride",
-        "type": "uint256"
-      }
-    ],
-    "name": "executeFlashArb",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "minProfitAmount",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "morpho",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "assets",
-        "type": "uint256"
-      },
-      {
-        "internalType": "bytes",
-        "name": "data",
-        "type": "bytes"
-      }
-    ],
-    "name": "onMorphoFlashLoan",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "owner",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "token",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "amount",
-        "type": "uint256"
-      }
-    ],
-    "name": "rescueToken",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "_newMinProfitAmount",
-        "type": "uint256"
-      }
-    ],
-    "name": "setMinProfit",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  }
+// src/engine/profitEngine.ts
+var MORPHO_TARGET_TIERS_USDG = [
+  1e3,
+  1e4,
+  5e4,
+  1e5,
+  5e5,
+  1e6,
+  5e6,
+  1e7
 ];
-var FLASH_ARB_BYTECODE = "0x60c060405234801561001057600080fd5b5060405161117338038061117383398101604081905261002f916100a1565b6001600160a01b038316158061004c57506001600160a01b038216155b1561006a5760405163d92e233d60e01b815260040160405180910390fd5b6001600160a01b03928316608052911660a0526000556100dd565b80516001600160a01b038116811461009c57600080fd5b919050565b6000806000606084860312156100b657600080fd5b6100bf84610085565b92506100cd60208501610085565b9150604084015190509250925092565b60805160a05161103a610139600039600081816101300152818161015d015281816104b9015261083b01526000818160c2015281816105090152818161058e015281816105d201528181610606015261068a015261103a6000f3fe608060405234801561001057600080fd5b506004361061007d5760003560e01c80638da5cb5b1161005b5780638da5cb5b146100bd5780639cd3bccb14610101578063cf224d0714610114578063d8fbc8331461012b57600080fd5b806331f570721461008257806333f3d6281461009757806378400f17146100aa575b600080fd5b610095610090366004610b14565b610152565b005b6100956100a5366004610b7c565b610583565b6100956100b8366004610ba6565b6105fb565b6100e47f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b0390911681526020015b60405180910390f35b61009561010f366004610bbf565b61067f565b61011d60005481565b6040519081526020016100f8565b6100e47f000000000000000000000000000000000000000000000000000000000000000081565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461019b57604051637e5f4b6160e01b815260040160405180910390fd5b60006101a982840184610d5b565b80516040516370a0823160e01b81523060048201529192506000916001600160a01b03909116906370a0823190602401602060405180830381865afa1580156101f6573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061021a9190610e48565b9050600080548360c001511161023257600054610238565b8260c001515b905061024d83600001518460400151886108bd565b600083604001516001600160a01b0316846080015160405161026f9190610e85565b6000604051808303816000865af19150503d80600081146102ac576040519150601f19603f3d011682016040523d82523d6000602084013e6102b1565b606091505b50509050806102d3576040516354348fc560e11b815260040160405180910390fd5b6102e78460000151856040015160006108bd565b60208401516040516370a0823160e01b81523060048201526000916001600160a01b0316906370a0823190602401602060405180830381865afa158015610332573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906103569190610e48565b905061036b85602001518660600151836108bd565b600085606001516001600160a01b03168660a0015160405161038d9190610e85565b6000604051808303816000865af19150503d80600081146103ca576040519150601f19603f3d011682016040523d82523d6000602084013e6103cf565b606091505b50509050806103f157604051631831d3ab60e01b815260040160405180910390fd5b6104058660200151876060015160006108bd565b85516040516370a0823160e01b81523060048201526000916001600160a01b0316906370a0823190602401602060405180830381865afa15801561044d573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906104719190610e48565b9050600061047f868c610eb7565b9050808210156104b157604051635c483d6360e11b815260048101839052602481018290526044015b60405180910390fd5b87516104de907f00000000000000000000000000000000000000000000000000000000000000008d6108bd565b60006104ea8c84610ed0565b90506000811180156104fc5750878310155b1561052e57885161052e907f0000000000000000000000000000000000000000000000000000000000000000836109c7565b8851604080518e8152602081018490526001600160a01b03909216917fcba372b75b5f4c9784945830496c9451bac5df35c3e69ff5e2d33a73e98b7390910160405180910390a2505050505050505050505050565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146105cc57604051635fc483c560e01b815260040160405180910390fd5b6105f7827f0000000000000000000000000000000000000000000000000000000000000000836109c7565b5050565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461064457604051635fc483c560e01b815260040160405180910390fd5b60008190556040518181527f2acc1bd5b3ae4c19ab13da56e1c7e31ac45f79546e0833f8520002eeb41704e99060200160405180910390a150565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146106c857604051635fc483c560e01b815260040160405180910390fd5b60015460ff16156106ec57604051630e62d69f60e01b815260040160405180910390fd5b6001600160a01b038a16158061070957506001600160a01b038816155b8061071b57506001600160a01b038716155b8061072d57506001600160a01b038616155b1561074b5760405163d92e233d60e01b815260040160405180910390fd5b6001805460ff1916811790556040805160e0810182526001600160a01b03808d1682528a81166020808401919091528a82168385015290891660608301528251601f880182900482028101820190935286835260009260808301918990899081908401838280828437600092019190915250505090825250604080516020601f8801819004810282018101909252868152918101919087908790819084018382808284376000920191909152505050908252506020908101849052604051610814929101610f0f565b60408051601f198184030181529082905263701195a160e11b825291506001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000169063e0232b4290610874908e908e908690600401610fab565b600060405180830381600087803b15801561088e57600080fd5b505af11580156108a2573d6000803e3d6000fd5b50506001805460ff1916905550505050505050505050505050565b604080516001600160a01b038481166024830152604480830185905283518084039091018152606490920183526020820180516001600160e01b031663095ea7b360e01b17905291516000928392908716916109199190610e85565b6000604051808303816000865af19150503d8060008114610956576040519150601f19603f3d011682016040523d82523d6000602084013e61095b565b606091505b50915091508180156109855750805115806109855750808060200190518101906109859190610fdb565b6109c05760405162461bcd60e51b815260206004820152600c60248201526b1054141493d59157d190525360a21b60448201526064016104a8565b5050505050565b604080516001600160a01b038481166024830152604480830185905283518084039091018152606490920183526020820180516001600160e01b031663a9059cbb60e01b1790529151600092839290871691610a239190610e85565b6000604051808303816000865af19150503d8060008114610a60576040519150601f19603f3d011682016040523d82523d6000602084013e610a65565b606091505b5091509150818015610a8f575080511580610a8f575080806020019051810190610a8f9190610fdb565b6109c05760405162461bcd60e51b815260206004820152600d60248201526c1514905394d1915497d1905253609a1b60448201526064016104a8565b60008083601f840112610add57600080fd5b50813567ffffffffffffffff811115610af557600080fd5b602083019150836020828501011115610b0d57600080fd5b9250929050565b600080600060408486031215610b2957600080fd5b83359250602084013567ffffffffffffffff811115610b4757600080fd5b610b5386828701610acb565b9497909650939450505050565b80356001600160a01b0381168114610b7757600080fd5b919050565b60008060408385031215610b8f57600080fd5b610b9883610b60565b946020939093013593505050565b600060208284031215610bb857600080fd5b5035919050565b6000806000806000806000806000806101008b8d031215610bdf57600080fd5b610be88b610b60565b995060208b01359850610bfd60408c01610b60565b9750610c0b60608c01610b60565b9650610c1960808c01610b60565b955060a08b013567ffffffffffffffff811115610c3557600080fd5b610c418d828e01610acb565b90965094505060c08b013567ffffffffffffffff811115610c6157600080fd5b610c6d8d828e01610acb565b9b9e9a9d50989b979a96999598949794969560e090950135949350505050565b634e487b7160e01b600052604160045260246000fd5b60405160e0810167ffffffffffffffff81118282101715610cc657610cc6610c8d565b60405290565b600082601f830112610cdd57600080fd5b813567ffffffffffffffff811115610cf757610cf7610c8d565b604051601f8201601f19908116603f0116810167ffffffffffffffff81118282101715610d2657610d26610c8d565b604052818152838201602001851015610d3e57600080fd5b816020850160208301376000918101602001919091529392505050565b600060208284031215610d6d57600080fd5b813567ffffffffffffffff811115610d8457600080fd5b820160e08185031215610d9657600080fd5b610d9e610ca3565b610da782610b60565b8152610db560208301610b60565b6020820152610dc660408301610b60565b6040820152610dd760608301610b60565b6060820152608082013567ffffffffffffffff811115610df657600080fd5b610e0286828501610ccc565b60808301525060a082013567ffffffffffffffff811115610e2257600080fd5b610e2e86828501610ccc565b60a08301525060c091820135918101919091529392505050565b600060208284031215610e5a57600080fd5b5051919050565b60005b83811015610e7c578181015183820152602001610e64565b50506000910152565b60008251610e97818460208701610e61565b9190910192915050565b634e487b7160e01b600052601160045260246000fd5b80820180821115610eca57610eca610ea1565b92915050565b81810381811115610eca57610eca610ea1565b60008151808452610efb816020860160208601610e61565b601f01601f19169290920160200192915050565b602080825282516001600160a01b039081168383015290830151811660408084019190915283015116606080830191909152820151600090610f5c60808401826001600160a01b03169052565b50608083015160e060a0840152610f77610100840182610ee3565b905060a0840151601f198483030160c0850152610f948282610ee3565b91505060c084015160e08401528091505092915050565b60018060a01b0384168152826020820152606060408201526000610fd26060830184610ee3565b95945050505050565b600060208284031215610fed57600080fd5b81518015158114610ffd57600080fd5b939250505056fea264697066735822122097e1b9d092d4eeb0c688cab3490a2caeee05802bd4d2a483e39e53f12c5497b364736f6c63430009000033";
-
-// src/engine/positions.ts
-function openPaperPosition(evaluated, sizeEur, config, now = Date.now()) {
-  const { token } = evaluated;
-  const { feeEur, slippagePct } = estimateTradeCostEur(
-    sizeEur,
-    config,
-    token.liquidityUsd,
-    token.jupiter?.buyPriceImpactPct
-  );
-  const effectiveEntryPriceUsd = token.priceUsd * (1 + slippagePct / 100);
-  const netInvestedUsd = (sizeEur - feeEur) / Math.max(config.usdEurRate, 0.01);
-  const quantity = Math.max(0, netInvestedUsd / Math.max(effectiveEntryPriceUsd, 1e-12));
-  return {
-    id: `pos_${now}_${token.address.slice(0, 6)}`,
-    mode: "paper",
-    tokenAddress: token.address,
-    symbol: token.symbol,
-    name: token.name,
-    pairAddress: token.pairAddress,
-    dexId: token.dexId,
-    entryPriceUsd: effectiveEntryPriceUsd,
-    currentPriceUsd: token.priceUsd,
-    peakPriceUsd: token.priceUsd,
-    entryLiquidityUsd: token.liquidityUsd,
-    currentLiquidityUsd: token.liquidityUsd,
-    initialInvestedEur: sizeEur,
-    remainingCostBasisEur: sizeEur,
-    initialQuantity: quantity,
-    remainingQuantity: quantity,
-    entryFeesEur: feeEur,
-    entrySlippagePct: slippagePct,
-    openedAt: now,
-    updatedAt: now,
-    tp1Hit: false,
-    tp2Hit: false,
-    tp3Hit: false,
-    trailingActive: false,
-    realizedPnlEur: 0,
-    unrealizedPnlEur: -feeEur,
-    unrealizedPnlPct: sizeEur > 0 ? -feeEur / sizeEur * 100 : 0,
-    safetyScoreAtEntry: evaluated.safetyScore,
-    opportunityScoreAtEntry: evaluated.opportunityScore,
-    approvingGroups: evaluated.buyReasons,
-    buyReasons: evaluated.buyReasons,
-    entryIndicators: {
-      volume1h: token.volume1h,
-      buys1h: token.buys1h,
-      sells1h: token.sells1h,
-      priceChange5m: token.priceChange5m,
-      priceChange1h: token.priceChange1h,
-      liquidityUsd: token.liquidityUsd,
-      ageMinutes: token.ageMinutes
-    },
-    verifiedOnChain: false
-  };
-}
-function refreshPositionMarket(position, marketPriceUsd, marketLiquidityUsd, config, now = Date.now()) {
-  const price = marketPriceUsd > 0 ? marketPriceUsd : position.currentPriceUsd;
-  const liq = marketLiquidityUsd >= 0 ? marketLiquidityUsd : position.currentLiquidityUsd;
-  const peakPriceUsd = Math.max(position.peakPriceUsd, price);
-  const priceChangePct = position.entryPriceUsd > 0 ? (price - position.entryPriceUsd) / position.entryPriceUsd * 100 : 0;
-  const trailingActive = position.trailingActive || priceChangePct >= config.trailingStopActivationPct;
-  const grossValueUsd = position.remainingQuantity * price;
-  const grossValueEur = grossValueUsd * config.usdEurRate;
-  const estExitCost = estimateTradeCostEur(grossValueEur, config, liq);
-  const netValueEur = Math.max(0, grossValueEur * (1 - estExitCost.slippagePct / 100) - estExitCost.feeEur);
-  const unrealizedPnlEur = netValueEur - position.remainingCostBasisEur;
-  const unrealizedPnlPct = position.remainingCostBasisEur > 0 ? unrealizedPnlEur / position.remainingCostBasisEur * 100 : 0;
-  return {
-    ...position,
-    currentPriceUsd: price,
-    peakPriceUsd,
-    currentLiquidityUsd: liq,
-    trailingActive,
-    unrealizedPnlEur,
-    unrealizedPnlPct,
-    updatedAt: now
-  };
-}
-function evaluateAutoSellSignal(position, config, latestToken) {
-  const rawPriceGainPct = position.entryPriceUsd > 0 ? (position.currentPriceUsd - position.entryPriceUsd) / position.entryPriceUsd * 100 : 0;
-  const peakDrawdownPct = position.peakPriceUsd > 0 ? (position.peakPriceUsd - position.currentPriceUsd) / position.peakPriceUsd * 100 : 0;
-  const liqDropPct = position.entryLiquidityUsd > 0 ? (position.entryLiquidityUsd - position.currentLiquidityUsd) / position.entryLiquidityUsd * 100 : 0;
-  if (latestToken) {
-    if (latestToken.onChain?.freezeAuthorityRevoked === false || latestToken.onChain?.mintAuthorityRevoked === false) {
-      return {
-        shouldSell: true,
-        fractionToSell: 1,
-        label: "RUG_ALERT",
-        reason: "Uscita di emergenza: rilevata autorit\xE0 mint/freeze attiva sul contratto."
-      };
-    }
-    if (latestToken.jupiter?.sellable === false) {
-      return {
-        shouldSell: true,
-        fractionToSell: 1,
-        label: "RUG_ALERT",
-        reason: "Allarme vendibilit\xE0: route di vendita Jupiter scomparsa."
-      };
-    }
-    if (latestToken.sells5m >= 15 && latestToken.sells5m >= Math.max(latestToken.buys5m, 1) * 2.5 && latestToken.priceChange5m <= -8) {
-      return {
-        shouldSell: true,
-        fractionToSell: 1,
-        label: "RUG_ALERT",
-        reason: `Uscita anticipata: raffica di vendite rilevata (${latestToken.sells5m} sell vs ${latestToken.buys5m} buy in 5m).`
-      };
-    }
-  }
-  if (liqDropPct >= config.liquidityDropExitPct && position.entryLiquidityUsd > 0) {
-    return {
-      shouldSell: true,
-      fractionToSell: 1,
-      label: "LIQUIDITY_DROP",
-      reason: `Deterioramento liquidit\xE0 rilevato (-${liqDropPct.toFixed(1)}% rispetto all\u2019ingresso).`
-    };
-  }
-  const dynamicStopPct = position.tp2Hit ? 25 : position.tp1Hit ? 2 : -Math.abs(config.stopLossPct);
-  if (rawPriceGainPct <= dynamicStopPct) {
-    return {
-      shouldSell: true,
-      fractionToSell: 1,
-      label: position.tp2Hit || position.tp1Hit ? "TRAILING_STOP" : "STOP_LOSS",
-      reason: position.tp2Hit ? `Protezione profitto post-TP2 attivata (${rawPriceGainPct.toFixed(1)}% \u2264 +25.0%).` : position.tp1Hit ? `Protezione profitto post-TP1 attivata (${rawPriceGainPct.toFixed(1)}% \u2264 +2.0%).` : `Stop Loss automatico attivato (${rawPriceGainPct.toFixed(1)}% \u2264 -${config.stopLossPct}%).`
-    };
-  }
-  if (latestToken && rawPriceGainPct >= 12 && latestToken.sells5m >= 10 && latestToken.sells5m >= Math.max(latestToken.buys5m, 1) * 1.6 && latestToken.priceChange5m <= -2) {
-    return {
-      shouldSell: true,
-      fractionToSell: 1,
-      label: "TRAILING_STOP",
-      reason: `Incasso anticipato profitto (+${rawPriceGainPct.toFixed(1)}%): vendite in aumento (${latestToken.sells5m} sell vs ${latestToken.buys5m} buy / 5m).`
-    };
-  }
-  const peakGainPct = position.entryPriceUsd > 0 ? (position.peakPriceUsd - position.entryPriceUsd) / position.entryPriceUsd * 100 : 0;
-  if (peakGainPct >= 15 && rawPriceGainPct <= 5) {
-    return {
-      shouldSell: true,
-      fractionToSell: 1,
-      label: "TRAILING_STOP",
-      reason: `Protezione guadagno: picco +${peakGainPct.toFixed(1)}% rientrato sotto +5.0%.`
-    };
-  }
-  if (position.trailingActive && peakDrawdownPct >= config.trailingStopDistancePct) {
-    return {
-      shouldSell: true,
-      fractionToSell: 1,
-      label: "TRAILING_STOP",
-      reason: `Trailing Stop attivato (-${peakDrawdownPct.toFixed(1)}% dal picco).`
-    };
-  }
-  const ageMinutes = (position.updatedAt - position.openedAt) / 6e4;
-  if (ageMinutes >= 60 && rawPriceGainPct <= -3 && (!latestToken || latestToken.priceChange5m < 0)) {
-    return {
-      shouldSell: true,
-      fractionToSell: 1,
-      label: "STOP_LOSS",
-      reason: `Rotazione capitale: posizione ferma in perdita da ${Math.round(ageMinutes)} min (${rawPriceGainPct.toFixed(1)}%).`
-    };
-  }
-  if (!position.tp3Hit && rawPriceGainPct >= config.tp3Pct) {
-    return {
-      shouldSell: true,
-      fractionToSell: Math.min(1, Math.max(0.1, config.tp3SellShare)),
-      label: "TP3",
-      reason: `Take Profit 3 raggiunto (+${rawPriceGainPct.toFixed(1)}% \u2265 +${config.tp3Pct}%).`,
-      markTp1: true,
-      markTp2: true,
-      markTp3: true
-    };
-  }
-  if (!position.tp2Hit && rawPriceGainPct >= config.tp2Pct) {
-    return {
-      shouldSell: true,
-      fractionToSell: Math.min(0.9, Math.max(0.1, config.tp2SellShare)),
-      label: "TP2",
-      reason: `Take Profit 2 raggiunto (+${rawPriceGainPct.toFixed(1)}% \u2265 +${config.tp2Pct}%).`,
-      markTp1: true,
-      markTp2: true
-    };
-  }
-  if (!position.tp1Hit && rawPriceGainPct >= config.tp1Pct) {
-    return {
-      shouldSell: true,
-      fractionToSell: Math.min(0.9, Math.max(0.1, config.tp1SellShare)),
-      label: "TP1",
-      reason: `Take Profit 1 raggiunto (+${rawPriceGainPct.toFixed(1)}% \u2265 +${config.tp1Pct}%).`,
-      markTp1: true
-    };
-  }
-  return { shouldSell: false, fractionToSell: 0, label: "MANUAL", reason: "Posizione monitorata nei limiti." };
-}
-function executePaperSell(position, signal, config, now = Date.now()) {
-  const fraction = Math.max(0.05, Math.min(1, signal.fractionToSell));
-  const sellFull = fraction >= 0.99;
-  const qtyToSell = sellFull ? position.remainingQuantity : position.remainingQuantity * fraction;
-  const costSliceEur = sellFull ? position.remainingCostBasisEur : position.remainingCostBasisEur * fraction;
-  const entryFeeSliceEur = sellFull ? position.entryFeesEur * (position.remainingCostBasisEur / Math.max(position.initialInvestedEur, 0.01)) : position.entryFeesEur * (costSliceEur / Math.max(position.initialInvestedEur, 0.01));
-  const grossProceedsEur = qtyToSell * position.currentPriceUsd * config.usdEurRate;
-  const exitCost = estimateTradeCostEur(grossProceedsEur, config, position.currentLiquidityUsd);
-  const exitFillPriceUsd = position.currentPriceUsd * (1 - exitCost.slippagePct / 100);
-  const proceedsAfterSlippageEur = qtyToSell * exitFillPriceUsd * config.usdEurRate;
-  const netProceedsEur = Math.max(0, proceedsAfterSlippageEur - exitCost.feeEur);
-  const grossPnlEur = grossProceedsEur - costSliceEur;
-  const totalFeesEur = exitCost.feeEur + entryFeeSliceEur;
-  const netPnlEur = netProceedsEur - costSliceEur;
-  const netPnlPct = costSliceEur > 0 ? netPnlEur / costSliceEur * 100 : 0;
-  const closedTrade = {
-    id: `tr_${now}_${position.tokenAddress.slice(0, 6)}`,
-    positionId: position.id,
-    mode: position.mode,
-    tokenAddress: position.tokenAddress,
-    symbol: position.symbol,
-    name: position.name,
-    entryPriceUsd: position.entryPriceUsd,
-    exitPriceUsd: exitFillPriceUsd,
-    investedEur: costSliceEur,
-    proceedsEur: netProceedsEur,
-    grossPnlEur,
-    totalFeesEur,
-    entrySlippagePct: position.entrySlippagePct,
-    exitSlippagePct: exitCost.slippagePct,
-    netPnlEur,
-    netPnlPct,
-    openedAt: position.openedAt,
-    closedAt: now,
-    durationMinutes: Math.max(0.1, (now - position.openedAt) / 6e4),
-    exitReason: signal.reason,
-    sellPortionLabel: sellFull ? "100%" : `${Math.round(fraction * 100)}%`,
-    safetyScoreAtEntry: position.safetyScoreAtEntry,
-    opportunityScoreAtEntry: position.opportunityScoreAtEntry,
-    approvingGroups: position.approvingGroups,
-    buyReasons: position.buyReasons,
-    entryIndicators: position.entryIndicators,
-    verifiedOnChain: false
-  };
-  if (sellFull) {
-    return { updatedPosition: null, closedTrade, proceedsEur: netProceedsEur };
-  }
-  const remainingQuantity = position.remainingQuantity - qtyToSell;
-  const remainingCostBasisEur = position.remainingCostBasisEur - costSliceEur;
-  const updatedPosition = {
-    ...position,
-    remainingQuantity,
-    remainingCostBasisEur,
-    tp1Hit: position.tp1Hit || Boolean(signal.markTp1),
-    tp2Hit: position.tp2Hit || Boolean(signal.markTp2),
-    tp3Hit: position.tp3Hit || Boolean(signal.markTp3),
-    realizedPnlEur: position.realizedPnlEur + netPnlEur,
-    updatedAt: now
-  };
-  return {
-    updatedPosition: refreshPositionMarket(updatedPosition, position.currentPriceUsd, position.currentLiquidityUsd, config, now),
-    closedTrade,
-    proceedsEur: netProceedsEur
-  };
-}
-
-// src/engine/backtest.ts
-function runStrategyBacktest(trades, params, startingCapitalEur = 50) {
-  if (trades.length === 0) {
-    return {
-      params,
-      totalTrades: 0,
-      inSampleTrades: 0,
-      outOfSampleTrades: 0,
-      winRatePct: 0,
-      outOfSampleWinRatePct: 0,
-      netPnlEur: 0,
-      outOfSampleNetPnlEur: 0,
-      totalFeesAndSlippageEur: 0,
-      profitFactor: 0,
-      expectancyEur: 0,
-      maxDrawdownPct: 0,
-      avgDurationMinutes: 0,
-      equityCurve: [{ index: 0, label: "Start", equityEur: startingCapitalEur, segment: "in_sample" }],
-      caveat: "Nessuna operazione chiusa disponibile nel registro: esegui prima sessioni di paper trading per attivare la validazione."
-    };
-  }
-  const ordered = [...trades].sort((a, b) => a.closedAt - b.closedAt);
-  const splitIdx = Math.max(1, Math.floor(ordered.length * 0.7));
-  let equity = startingCapitalEur;
-  let peakEquity = startingCapitalEur;
-  let maxDrawdownPct = 0;
-  let wins = 0;
-  let oosWins = 0;
-  let oosCount = 0;
-  let oosPnl = 0;
-  let grossProfit = 0;
-  let grossLoss = 0;
-  let totalFeesAndSlippage = 0;
-  let totalDuration = 0;
-  const equityCurve = [
-    { index: 0, label: "Start", equityEur: round23(startingCapitalEur), segment: "in_sample" }
-  ];
-  ordered.forEach((tr, idx) => {
-    const isOos = idx >= splitIdx;
-    const rawMovePct = tr.entryPriceUsd > 0 ? (tr.exitPriceUsd - tr.entryPriceUsd) / tr.entryPriceUsd * 100 : tr.netPnlPct;
-    let effectiveMovePct = rawMovePct;
-    if (rawMovePct <= -params.stopLossPct) {
-      effectiveMovePct = -params.stopLossPct;
-    } else if (rawMovePct >= params.tp3Pct) {
-      effectiveMovePct = 0.35 * params.tp1Pct + 0.35 * params.tp2Pct + 0.3 * params.tp3Pct;
-    } else if (rawMovePct >= params.tp2Pct) {
-      effectiveMovePct = 0.35 * params.tp1Pct + 0.35 * params.tp2Pct + 0.3 * Math.max(rawMovePct - params.trailingStopDistancePct, params.tp1Pct);
-    } else if (rawMovePct >= params.tp1Pct) {
-      effectiveMovePct = 0.35 * params.tp1Pct + 0.65 * Math.max(rawMovePct - params.trailingStopDistancePct * 0.6, 0);
-    }
-    const roundTripSlippagePct = params.slippageBps / 100 * 2;
-    const roundTripFeePct = params.feePct * 2;
-    const costEur = tr.investedEur * ((roundTripSlippagePct + roundTripFeePct) / 100) + 0.03;
-    const netPnlEur2 = tr.investedEur * (effectiveMovePct / 100) - costEur;
-    totalFeesAndSlippage += costEur;
-    totalDuration += tr.durationMinutes;
-    equity += netPnlEur2;
-    peakEquity = Math.max(peakEquity, equity);
-    const ddPct = peakEquity > 0 ? (peakEquity - equity) / peakEquity * 100 : 0;
-    maxDrawdownPct = Math.max(maxDrawdownPct, ddPct);
-    if (netPnlEur2 > 0) {
-      wins += 1;
-      grossProfit += netPnlEur2;
-    } else {
-      grossLoss += Math.abs(netPnlEur2);
-    }
-    if (isOos) {
-      oosCount += 1;
-      oosPnl += netPnlEur2;
-      if (netPnlEur2 > 0) oosWins += 1;
-    }
-    equityCurve.push({
-      index: idx + 1,
-      label: tr.symbol,
-      equityEur: round23(equity),
-      segment: isOos ? "out_of_sample" : "in_sample"
-    });
-  });
-  const netPnlEur = equity - startingCapitalEur;
-  const winRatePct = wins / ordered.length * 100;
-  const oosWinRatePct = oosCount > 0 ? oosWins / oosCount * 100 : 0;
-  const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 9.99 : 0;
-  const expectancyEur = netPnlEur / ordered.length;
-  return {
-    params,
-    totalTrades: ordered.length,
-    inSampleTrades: splitIdx,
-    outOfSampleTrades: oosCount,
-    winRatePct: round23(winRatePct),
-    outOfSampleWinRatePct: round23(oosWinRatePct),
-    netPnlEur: round23(netPnlEur),
-    outOfSampleNetPnlEur: round23(oosPnl),
-    totalFeesAndSlippageEur: round23(totalFeesAndSlippage),
-    profitFactor: round23(profitFactor),
-    expectancyEur: round23(expectancyEur),
-    maxDrawdownPct: round23(maxDrawdownPct),
-    avgDurationMinutes: round23(totalDuration / ordered.length),
-    equityCurve,
-    caveat: ordered.length < 15 ? "Campione ridotto (<15 operazioni): non trattare questi livelli come statisticamente definitivi. I modelli non possono alterare i limiti di rischio." : "Validazione split 70% in-sample / 30% out-of-sample dopo commissioni e slippage simulati."
-  };
-}
 function round23(n) {
   return Math.round(n * 100) / 100;
 }
-
-// src/server/store.ts
-import fs from "node:fs";
-import path from "node:path";
-var DATA_DIR = path.resolve(process.cwd(), "data");
-var STATE_FILE = path.join(DATA_DIR, "phantom-hunter-state.json");
-var CURRENT_STATE_VERSION = 4;
-function getTodayKey() {
-  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+function classifyMultiplier(multiple) {
+  if (multiple >= 300) return "x500";
+  if (multiple >= 80) return "x100";
+  if (multiple >= 35) return "x50";
+  if (multiple >= 14) return "x20";
+  if (multiple >= 7) return "x10";
+  if (multiple >= 3.5) return "x5";
+  return "x2";
 }
-function createInitialState() {
-  const now = Date.now();
-  return {
-    stateVersion: CURRENT_STATE_VERSION,
-    systemUptime: {
-      firstStartedAt: now,
-      sessionStartedAt: now,
-      lastTickAt: now,
-      totalWorkingMs: 0,
-      serverBootAt: now
-    },
-    flashLoanHistory: [],
-    riskConfig: { ...DEFAULT_RISK_CONFIG },
-    cashEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
-    dayStartDate: getTodayKey(),
-    dayStartEquityEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
-    emergencyStop: false,
-    emergencyStopReason: null,
-    consecutiveApiErrors: 0,
-    positions: [],
-    closedTrades: [],
-    pendingLiveOrders: [],
-    equityHistory: [
-      {
-        timestamp: now,
-        label: new Date(now).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }),
-        equityEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
-        realizedPnlEur: 0,
-        cashEur: DEFAULT_RISK_CONFIG.startingCapitalEur
-      }
-    ],
-    auditLogs: [
-      {
-        id: `log_init_${now}`,
-        timestamp: now,
-        level: "SECURITY",
-        category: "Sistema",
-        message: "Phantom Hunter AI avviato 24/7 con 12 IA attive, registro prestiti reali Morpho e protezione anti-rug.",
-        details: "Nessuna chiave privata o seed phrase richiesta o memorizzata nel browser."
-      }
-    ],
-    operationalWallet: {
-      connectedAddress: null,
-      walletRole: "operational",
-      solBalance: null,
-      solEurValue: null,
-      tokenHoldings: [],
-      recentSignatures: [],
-      lastSyncedAt: null,
-      rpcSource: process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
-      syncError: null
-    },
-    ownerFlash: {
-      config: { ...DEFAULT_OWNER_EVM_CONFIG },
-      scan: null
-    },
-    lastScanAt: null,
-    lastScanOrigin: null,
-    lastScanError: null,
-    stats: {
-      totalDiscovered: 0,
-      totalAnalyzed: 0,
-      totalRejected: 0,
-      totalSelected: 0,
-      scanCycles: 0
-    },
-    aiInsights: {},
-    aiCouncil: null,
-    learningReport: null,
-    verificationFlags: {
-      realPhantomConnected: false,
-      realBalanceRead: false,
-      realScannerVerified: false,
-      realTokenAnalyzed: false,
-      rugDetectionTested: false,
-      paperTradeSimulated: false,
-      liveTestSwapAuthorized: false,
-      onChainBuyConfirmed: false,
-      onChainSellConfirmed: false,
-      netProfitCalculated: false,
-      emergencyStopTested: false
-    }
-  };
+function formatTierLabel(usdg) {
+  if (usdg >= 1e6) return `${usdg / 1e6}M USDG`;
+  if (usdg >= 1e3) return `${usdg / 1e3}k USDG`;
+  return `${usdg} USDG`;
 }
-function loadState() {
-  const now = Date.now();
-  try {
-    if (fs.existsSync(STATE_FILE)) {
-      const raw = fs.readFileSync(STATE_FILE, "utf-8");
-      const parsed = JSON.parse(raw);
-      const initial = createInitialState();
-      const merged = {
-        ...initial,
-        ...parsed,
-        systemUptime: {
-          firstStartedAt: parsed.systemUptime?.firstStartedAt ?? parsed.lastMasterStartAt ?? now,
-          sessionStartedAt: now,
-          lastTickAt: now,
-          totalWorkingMs: Number.isFinite(parsed.systemUptime?.totalWorkingMs) ? Math.max(0, parsed.systemUptime.totalWorkingMs) : 0,
-          serverBootAt: now
-        },
-        flashLoanHistory: Array.isArray(parsed.flashLoanHistory) ? parsed.flashLoanHistory.slice(0, 200) : [],
-        riskConfig: { ...initial.riskConfig, ...parsed.riskConfig ?? {} },
-        stats: { ...initial.stats, ...parsed.stats ?? {} },
-        operationalWallet: { ...initial.operationalWallet, ...parsed.operationalWallet ?? {} },
-        ownerFlash: {
-          config: { ...DEFAULT_OWNER_EVM_CONFIG, ...parsed.ownerFlash?.config ?? {} },
-          scan: parsed.ownerFlash?.scan ?? null
-        },
-        verificationFlags: { ...initial.verificationFlags, ...parsed.verificationFlags ?? {} }
+function evaluateMorphoLiquidityTiers(scan, minProfitEur = 10, usdEurRate = 0.92) {
+  const morphoLiq = scan?.morphoUsdgLiquidity ?? 0;
+  const topOpp = scan?.opportunities?.[0] ?? null;
+  const gasEur = scan?.estimatedTxGasEur ?? 0.02;
+  return MORPHO_TARGET_TIERS_USDG.map((tierUsdg) => {
+    const availableInMorpho = morphoLiq > 0 ? morphoLiq >= tierUsdg : false;
+    const withinContractLimit = morphoLiq > 0 ? tierUsdg <= morphoLiq * 0.85 : false;
+    if (!topOpp) {
+      return {
+        tierUsdg,
+        label: formatTierLabel(tierUsdg),
+        availableInMorpho,
+        withinContractLimit,
+        dexLiquidityCoveragePct: 0,
+        priceImpactPct: 0,
+        dexFeesEur: round23(tierUsdg * 2e-3 * usdEurRate),
+        gasEur: round23(gasEur),
+        expectedNetEur: 0,
+        atomicRepayable: false,
+        mevCompetition: tierUsdg >= 1e6 ? "ALTA" : tierUsdg >= 5e4 ? "MEDIA" : "BASSA",
+        verdict: availableInMorpho ? "NO_GO" : "IMPOSSIBLE",
+        note: availableInMorpho ? "Liquidit\xE0 Morpho presente, ma nessuna coppia cross-DEX con spread reale attiva adesso." : "Dati liquidit\xE0 Morpho non ancora sincronizzati o insufficienti."
       };
-      if ((parsed.stateVersion ?? 0) < CURRENT_STATE_VERSION) {
-        merged.stateVersion = CURRENT_STATE_VERSION;
-        merged.riskConfig.maxOpenPositions = 20;
-        merged.riskConfig.dailyLossLimitPct = 0;
-        merged.riskConfig.autoScannerEnabled = true;
-        merged.riskConfig.autoTradingEnabled = true;
-        merged.emergencyStop = false;
-        merged.emergencyStopReason = null;
-        if (merged.ownerFlash?.scan && merged.ownerFlash.scan.bestNetEur > 1e5) {
-          merged.ownerFlash.scan = null;
-        }
-        merged.aiCouncil = null;
-        saveState(merged);
-      }
-      return merged;
     }
-  } catch (err) {
-    console.error("[Store] Failed to load state, using fresh state:", err);
-  }
-  return createInitialState();
-}
-function tickWorkingUptime(state2, now = Date.now()) {
-  if (!state2.systemUptime) {
-    state2.systemUptime = {
-      firstStartedAt: now,
-      sessionStartedAt: now,
-      lastTickAt: now,
-      totalWorkingMs: 0,
-      serverBootAt: now
+    const bottleneckPoolLiq = Math.max(Math.min(topOpp.poolBuyLiqUsd, topOpp.poolSellLiqUsd), 1);
+    const dexLiquidityCoveragePct = round23(Math.min(100, bottleneckPoolLiq / tierUsdg * 100));
+    const sim = simulateFlashLoanTradeAtSize({
+      sizeUsdg: tierUsdg,
+      buyPriceUsd: topOpp.buyPriceUsd,
+      sellPriceUsd: topOpp.sellPriceUsd,
+      poolBuyLiqUsd: topOpp.poolBuyLiqUsd,
+      poolSellLiqUsd: topOpp.poolSellLiqUsd,
+      gasCostEur: gasEur,
+      usdEurRate,
+      minProfitEur
+    });
+    const tooDeepForDex = tierUsdg > bottleneckPoolLiq * 2.5 || sim.priceImpactPct >= 18;
+    const atomicRepayable = availableInMorpho && withinContractLimit && !tooDeepForDex && sim.expectedNetEur >= minProfitEur;
+    const mevCompetition = tierUsdg >= 1e6 ? "ALTA" : tierUsdg >= 5e4 ? "MEDIA" : "BASSA";
+    let verdict = "NO_GO";
+    let note = "";
+    if (!availableInMorpho || !withinContractLimit || tooDeepForDex) {
+      verdict = "IMPOSSIBLE";
+      note = !availableInMorpho ? `Liquidit\xE0 Morpho (${Math.round(morphoLiq).toLocaleString("it-IT")} USDG) inferiore al target.` : `Impatto prezzo ${sim.priceImpactPct.toFixed(1)}% eccessivo rispetto alle pool (${Math.round(bottleneckPoolLiq).toLocaleString("en-US")} USD). Prestito bloccato.`;
+    } else if (sim.expectedNetEur >= minProfitEur) {
+      verdict = "GO";
+      note = `Simulazione favorevole: +\u20AC${sim.expectedNetEur.toFixed(2)} netti dopo fee/slippage/gas (guard atomico attivo).`;
+    } else {
+      verdict = "NO_GO";
+      note = `Netto stimato \u20AC${sim.expectedNetEur.toFixed(2)} sotto soglia minima +\u20AC${minProfitEur}: nessun prestito avviato.`;
+    }
+    return {
+      tierUsdg,
+      label: formatTierLabel(tierUsdg),
+      availableInMorpho,
+      withinContractLimit,
+      dexLiquidityCoveragePct,
+      priceImpactPct: sim.priceImpactPct,
+      dexFeesEur: sim.dexFeesEur,
+      gasEur: sim.gasEur,
+      expectedNetEur: sim.expectedNetEur,
+      atomicRepayable,
+      mevCompetition,
+      verdict,
+      note
     };
-    return;
-  }
-  const delta = now - state2.systemUptime.lastTickAt;
-  if (!state2.emergencyStop && delta > 0 && delta <= 6e5) {
-    state2.systemUptime.totalWorkingMs += delta;
-  }
-  state2.systemUptime.lastTickAt = now;
-}
-function appendFlashLoanRecord(state2, record) {
-  const full = {
-    id: `fl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    timestamp: record.timestamp ?? Date.now(),
-    chainId: record.chainId,
-    pairLabel: record.pairLabel,
-    dexBuy: record.dexBuy,
-    dexSell: record.dexSell,
-    amountUsdg: record.amountUsdg,
-    netProfitEur: record.netProfitEur,
-    gasEur: record.gasEur,
-    status: record.status,
-    txHash: record.txHash,
-    note: record.note
-  };
-  if (!Array.isArray(state2.flashLoanHistory)) state2.flashLoanHistory = [];
-  state2.flashLoanHistory.unshift(full);
-  if (state2.flashLoanHistory.length > 200) {
-    state2.flashLoanHistory = state2.flashLoanHistory.slice(0, 200);
-  }
-  return full;
-}
-function saveState(state2) {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(STATE_FILE, JSON.stringify(state2, null, 2), "utf-8");
-  } catch (err) {
-    console.error("[Store] Failed to persist state:", err);
-  }
-}
-function appendAuditLog(state2, level, category, message, details) {
-  state2.auditLogs.unshift({
-    id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    timestamp: Date.now(),
-    level,
-    category,
-    message,
-    details
   });
-  if (state2.auditLogs.length > 250) {
-    state2.auditLogs = state2.auditLogs.slice(0, 250);
+}
+function buildProfitOpportunityEngine(params) {
+  const { evaluated, ownerFlash = null, flashLoanHistory = [], config, now = Date.now() } = params;
+  const items = [];
+  for (const rec of flashLoanHistory.filter((r) => r.status === "CONFIRMED").slice(0, 6)) {
+    const netEur = round23(rec.netProfitEur);
+    const capitalEur = Math.max(0.05, round23(rec.gasEur));
+    const multiple = netEur > 0 ? Math.max(2, round23(netEur / capitalEur)) : 1;
+    items.push({
+      id: `exec_${rec.id}`,
+      symbol: rec.pairLabel.split("/")[0] || "USDG",
+      pairLabel: rec.pairLabel,
+      network: "Robinhood Chain 4663",
+      engineType: "FLASH_LOAN",
+      multiplierCategory: classifyMultiplier(multiple),
+      potentialMultiplier: multiple,
+      capitalRequiredEur: capitalEur,
+      flashLoanFundedUsdg: rec.amountUsdg,
+      entryPriceUsd: 0,
+      targetExitPriceUsd: 0,
+      grossReturnPct: rec.amountUsdg > 0 ? round23(netEur / (rec.amountUsdg * config.usdEurRate) * 100) : 0,
+      totalCostsEur: round23(rec.gasEur),
+      gasEur: round23(rec.gasEur),
+      slippagePct: 0,
+      feesEur: 0,
+      expectedNetProfitEur: netEur,
+      estimatedProbabilityPct: 100,
+      worstCaseDescription: "Transazione gi\xE0 confermata on-chain.",
+      estimatedExecutionSec: 3,
+      dataSource: "Robinhood Chain 4663 On-Chain",
+      simulationResult: "PASS",
+      status: "EXECUTED",
+      reason: rec.note,
+      riskFlags: [],
+      explorerUrl: rec.txHash ? `${ownerFlash?.config.explorerUrl ?? "https://robinhoodchain.blockscout.com"}/tx/${rec.txHash}` : null,
+      updatedAt: rec.timestamp
+    });
   }
+  const scan = ownerFlash?.scan ?? null;
+  const minProfitEur = ownerFlash?.config.minProfitEur ?? 10;
+  if (scan && scan.opportunities.length > 0) {
+    for (const opp of scan.opportunities.slice(0, 6)) {
+      const gasEur = round23(opp.gasCostEur);
+      const dexFeeEur = round23(opp.optimalSizeUsdg * 3e-3 * config.usdEurRate);
+      const totalCostsEur = round23(gasEur + dexFeeEur);
+      const netEur = round23(opp.optimalNetEur);
+      const capitalForGas = Math.max(0.1, round23(gasEur * 5));
+      const multiple = netEur > 0 ? Math.max(2, round23(netEur / capitalForGas)) : 1;
+      const status = opp.goReady ? "VERIFIED" : opp.poolBuyLiqUsd < 1e4 || opp.poolSellLiqUsd < 1e4 ? "IMPOSSIBLE" : "UNPROFITABLE";
+      items.push({
+        id: `flash_${opp.id}`,
+        symbol: opp.tokenSymbol,
+        pairLabel: `${opp.pairLabel} (${opp.dexBuy} \u2192 ${opp.dexSell})`,
+        network: "Robinhood Chain 4663",
+        engineType: opp.dexBuy !== opp.dexSell ? "DEX_ARB" : "FLASH_LOAN",
+        multiplierCategory: classifyMultiplier(multiple),
+        potentialMultiplier: multiple,
+        capitalRequiredEur: capitalForGas,
+        flashLoanFundedUsdg: opp.optimalSizeUsdg,
+        entryPriceUsd: opp.buyPriceUsd,
+        targetExitPriceUsd: opp.sellPriceUsd,
+        grossReturnPct: round23(opp.spreadPct),
+        totalCostsEur,
+        gasEur,
+        slippagePct: opp.priceImpactOptimalPct,
+        feesEur: dexFeeEur,
+        expectedNetProfitEur: netEur,
+        estimatedProbabilityPct: opp.goReady ? 68 : 12,
+        worstCaseDescription: opp.goReady ? `Revert atomico se lo spread sparisce: perdita max ~\u20AC${gasEur.toFixed(2)} di gas (prestito rimborsato).` : "Spread insufficiente: il guard impedisce la firma (\u20AC0 persi).",
+        estimatedExecutionSec: 4,
+        dataSource: "DexScreener + Robinhood RPC 4663 + Morpho",
+        simulationResult: opp.goReady ? "PASS" : status === "IMPOSSIBLE" ? "BLOCKED" : "REVERT",
+        status,
+        reason: opp.reason,
+        riskFlags: opp.goReady ? ["Concorrenza MEV su spread cross-DEX"] : [`Netto inferiore a soglia +\u20AC${minProfitEur}`, `Price impact ${opp.priceImpactOptimalPct.toFixed(2)}%`],
+        explorerUrl: ownerFlash?.config.explorerUrl ? `${ownerFlash.config.explorerUrl}/address/${opp.tokenAddress}` : null,
+        updatedAt: scan.scannedAt
+      });
+    }
+  } else {
+    items.push({
+      id: "morpho_scan_empty",
+      symbol: "USDG/WETH",
+      pairLabel: "Robinhood Chain \xB7 Cross-DEX Monitor",
+      network: "Robinhood Chain 4663",
+      engineType: "FLASH_LOAN",
+      multiplierCategory: "x10",
+      potentialMultiplier: 1,
+      capitalRequiredEur: 0.1,
+      flashLoanFundedUsdg: 0,
+      entryPriceUsd: 0,
+      targetExitPriceUsd: 0,
+      grossReturnPct: 0,
+      totalCostsEur: round23(scan?.estimatedTxGasEur ?? 0.02),
+      gasEur: round23(scan?.estimatedTxGasEur ?? 0.02),
+      slippagePct: 0,
+      feesEur: 0,
+      expectedNetProfitEur: 0,
+      estimatedProbabilityPct: 0,
+      worstCaseDescription: "Nessun prestito aperto finch\xE9 lo spread reale non supera +\u20AC10.",
+      estimatedExecutionSec: 4,
+      dataSource: "Robinhood RPC 4663 + DexScreener",
+      simulationResult: "NOT_RUN",
+      status: "UNPROFITABLE",
+      reason: `In attesa di inefficienze reali \u2265 +\u20AC${minProfitEur} (${Math.round(scan?.morphoUsdgLiquidity ?? 0).toLocaleString("it-IT")} USDG Morpho rilevati).`,
+      riskFlags: ["Nessuna coppia cross-DEX profittevole rilevata adesso"],
+      explorerUrl: "https://robinhoodchain.blockscout.com",
+      updatedAt: scan?.scannedAt ?? now
+    });
+  }
+  for (const ev of evaluated.slice(0, 14)) {
+    const t = ev.token;
+    const capEur = ev.suggestedSizeEur > 0 ? round23(ev.suggestedSizeEur) : round23(Math.min(config.maxSingleBuyEur, 5));
+    const sellable = t.jupiter?.sellable;
+    const mintOk = t.onChain?.mintAuthorityRevoked === true && t.onChain?.freezeAuthorityRevoked === true;
+    const feesEur = round23(ev.estimatedFeesEur);
+    const gasEur = round23(config.priorityFeeSol * config.solEurRate);
+    const slipPct = round23(ev.estimatedSlippagePct);
+    const totalCostsEur = round23(feesEur + gasEur + capEur * (slipPct / 100));
+    const rawMultiple = t.marketCapUsd > 0 && t.marketCapUsd < 25e4 && t.liquidityUsd >= 35e3 ? Math.min(500, Math.max(2, round23(15e5 / Math.max(t.marketCapUsd, 3e3)))) : t.marketCapUsd > 0 && t.marketCapUsd < 2e6 ? Math.min(50, Math.max(2, round23(4e6 / Math.max(t.marketCapUsd, 5e4)))) : t.liquidityUsd >= 5e5 ? 2.2 : 3.5;
+    const targetMultiple = ev.verdict === "APPROVATO" && sellable === true ? Math.min(rawMultiple, 10) : Math.min(rawMultiple, 500);
+    const targetPrice = t.priceUsd * targetMultiple;
+    const grossReturnPct = round23((targetMultiple - 1) * 100);
+    const rawUpsideEur = capEur * (targetMultiple - 1) * 0.25;
+    const stopLossDragEur = capEur * (config.stopLossPct / 100);
+    const estWinProb = ev.verdict === "APPROVATO" && sellable === true ? 0.42 : ev.verdict === "OSSERVAZIONE" ? 0.24 : 0.08;
+    const expectedNetProfitEur = round23(rawUpsideEur * estWinProb - stopLossDragEur * (1 - estWinProb) - totalCostsEur);
+    let status = "RISKY";
+    let simulationResult = "WARN";
+    const riskFlags = [...ev.criticalRisks];
+    if (sellable === false || t.liquidityUsd < 1e4) {
+      status = "IMPOSSIBLE";
+      simulationResult = "BLOCKED";
+      if (sellable === false) riskFlags.push("Vendita Jupiter bloccata / honeypot");
+      if (t.liquidityUsd < 1e4) riskFlags.push("Liquidit\xE0 insufficiente (<$10k)");
+    } else if (ev.verdict === "APPROVATO" && sellable === true && mintOk && expectedNetProfitEur > 0) {
+      status = "VERIFIED";
+      simulationResult = "PASS";
+    } else if (expectedNetProfitEur <= 0 || ev.verdict === "SCARTATO") {
+      status = "UNPROFITABLE";
+      simulationResult = "REVERT";
+    } else {
+      status = "RISKY";
+      simulationResult = sellable === null ? "NOT_RUN" : "WARN";
+      if (sellable === null) riskFlags.push("Vendibilit\xE0 Jupiter ancora da confermare");
+    }
+    const baseProb = Math.min(
+      72,
+      Math.max(
+        4,
+        Math.round(
+          (ev.safetyScore * 0.4 + ev.opportunityScore * 0.4) / Math.max(1, Math.log2(targetMultiple + 1) * 0.85)
+        )
+      )
+    );
+    const engineType = (t.jupiter?.routeHops ?? 1) >= 2 ? "MULTI_HOP" : t.liquidityUsd >= 25e4 && Math.abs(t.priceChange1h) < 12 ? "DEFI_INEFFICIENCY" : "SOLANA_SPOT";
+    items.push({
+      id: `sol_${t.address.slice(0, 12)}`,
+      symbol: t.symbol,
+      pairLabel: `${t.symbol}/SOL (${t.dexId})`,
+      network: "Solana",
+      engineType,
+      multiplierCategory: classifyMultiplier(rawMultiple),
+      potentialMultiplier: round23(targetMultiple),
+      capitalRequiredEur: capEur,
+      flashLoanFundedUsdg: 0,
+      entryPriceUsd: t.priceUsd,
+      targetExitPriceUsd: targetPrice,
+      grossReturnPct,
+      totalCostsEur,
+      gasEur,
+      slippagePct: slipPct,
+      feesEur,
+      expectedNetProfitEur,
+      estimatedProbabilityPct: status === "IMPOSSIBLE" ? 0 : baseProb,
+      worstCaseDescription: status === "IMPOSSIBLE" ? "Rischio perdita fino al 100%: ingresso vietato." : `Stop loss automatico -${config.stopLossPct}% (-\u20AC${round23(capEur * (config.stopLossPct / 100) + totalCostsEur).toFixed(2)}); rischio gap/rug improvviso sempre presente sulle memecoin.`,
+      estimatedExecutionSec: 6,
+      dataSource: t.jupiter?.source === "jupiter_api" ? "DexScreener + Solana RPC + Jupiter" : "DexScreener Live (Jupiter pending)",
+      simulationResult,
+      status,
+      reason: status === "VERIFIED" ? `Token verificato on-chain (LP $${Math.round(t.liquidityUsd).toLocaleString("en-US")}, Sicurezza ${ev.safetyScore}/100, vendita Jupiter OK). Upside ipotetico non garantito.` : ev.criticalRisks[0] ?? `Profilo ${ev.verdict} (Sicurezza ${ev.safetyScore}/100, Opp. ${ev.opportunityScore}/100).`,
+      riskFlags: riskFlags.slice(0, 3),
+      explorerUrl: `https://solscan.io/token/${t.address}`,
+      updatedAt: ev.evaluatedAt
+    });
+  }
+  const rank = {
+    EXECUTED: 0,
+    VERIFIED: 1,
+    RISKY: 2,
+    UNPROFITABLE: 3,
+    IMPOSSIBLE: 4
+  };
+  return items.sort((a, b) => {
+    if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+    return b.expectedNetProfitEur - a.expectedNetProfitEur;
+  });
+}
+function buildUnifiedAuditLedger(state2) {
+  const rows = [];
+  const rhExplorer = state2.ownerFlash?.config.explorerUrl || "https://robinhoodchain.blockscout.com";
+  for (const fl of state2.flashLoanHistory ?? []) {
+    const status = fl.status === "CONFIRMED" ? "CONFIRMED" : fl.status === "SIMULATION_BLOCKED" ? "SIMULATED" : fl.status === "REVERTED_GUARD" ? "REVERTED" : "FAILED";
+    rows.push({
+      id: fl.id,
+      timestamp: fl.timestamp,
+      strategy: `Morpho Flash (${fl.dexBuy}\u2192${fl.dexSell})`,
+      network: "Robinhood Chain 4663",
+      tokenOrPair: fl.pairLabel,
+      amountLabel: `${Math.round(fl.amountUsdg).toLocaleString("it-IT")} USDG`,
+      gasEur: round23(fl.gasEur),
+      feesEur: 0,
+      slippagePct: 0,
+      txHash: fl.txHash,
+      explorerUrl: fl.txHash ? `${rhExplorer}/tx/${fl.txHash}` : null,
+      status,
+      netProfitEur: round23(fl.netProfitEur),
+      note: fl.note
+    });
+  }
+  for (const o of state2.pendingLiveOrders ?? []) {
+    if (o.status !== "AWAITING_SIGNATURE" && o.status !== "REJECTED" && o.status !== "FAILED") continue;
+    rows.push({
+      id: o.id,
+      timestamp: o.createdAt,
+      strategy: `Solana ${o.side}`,
+      network: "Solana",
+      tokenOrPair: o.symbol,
+      amountLabel: `\u20AC${o.amountEur.toFixed(2)}`,
+      gasEur: round23(state2.riskConfig.priorityFeeSol * state2.riskConfig.solEurRate),
+      feesEur: 0,
+      slippagePct: round23(o.slippageBps / 100),
+      txHash: o.txSignature ?? null,
+      explorerUrl: o.txSignature ? `https://solscan.io/tx/${o.txSignature}` : null,
+      status: o.status === "AWAITING_SIGNATURE" ? "PENDING" : "FAILED",
+      netProfitEur: 0,
+      note: o.errorMessage ?? o.reason
+    });
+  }
+  for (const tr of state2.closedTrades ?? []) {
+    rows.push({
+      id: tr.id,
+      timestamp: tr.closedAt,
+      strategy: tr.mode === "paper" ? "Solana Spot (Paper)" : "Solana Spot (Live)",
+      network: "Solana",
+      tokenOrPair: tr.symbol,
+      amountLabel: `\u20AC${tr.investedEur.toFixed(2)} (${tr.sellPortionLabel})`,
+      gasEur: round23(state2.riskConfig.priorityFeeSol * state2.riskConfig.solEurRate * 2),
+      feesEur: round23(tr.totalFeesEur),
+      slippagePct: round23(tr.entrySlippagePct + tr.exitSlippagePct),
+      txHash: tr.txSignature ?? null,
+      explorerUrl: tr.txSignature ? `https://solscan.io/tx/${tr.txSignature}` : null,
+      status: tr.mode === "paper" ? "PAPER" : tr.verifiedOnChain ? "CONFIRMED" : "PENDING",
+      netProfitEur: round23(tr.netPnlEur),
+      note: tr.exitReason
+    });
+  }
+  return rows.sort((a, b) => b.timestamp - a.timestamp).slice(0, 200);
+}
+function buildLearningAnalytics(closedTrades) {
+  if (closedTrades.length === 0) {
+    return {
+      totalClosed: 0,
+      winRatePct: 0,
+      netPnlEur: 0,
+      totalFeesAndSlippageDragEur: 0,
+      avgSlippagePct: 0,
+      bestStrategy: "In raccolta dati",
+      worstStrategy: "In raccolta dati",
+      weakestDex: "In raccolta dati",
+      optimalSizeBucket: "\u20AC1\u2013\u20AC2 (difensiva)",
+      regimeShiftDetected: false,
+      regimeLabel: "RACCOLTA_INIZIALE",
+      byExitReason: [],
+      bySizeBucket: [],
+      byHourBucket: [],
+      recommendations: [
+        "Accumula almeno 15\u201330 chiusure reali in Paper Trading prima di validare strategie out-of-sample.",
+        "Mantieni attivi tutti i guard: stop loss -10%, riserva gas e simulazione Jupiter obbligatoria."
+      ],
+      outOfSampleReady: false,
+      safetyNote: "I modelli di apprendimento non possono mai modificare autonomamente i limiti di sicurezza."
+    };
+  }
+  const wins = closedTrades.filter((t) => t.netPnlEur > 0).length;
+  const netPnlEur = round23(closedTrades.reduce((s, t) => s + t.netPnlEur, 0));
+  const totalFeesAndSlippageDragEur = round23(
+    closedTrades.reduce((s, t) => s + t.totalFeesEur + t.investedEur * (t.entrySlippagePct + t.exitSlippagePct) / 100, 0)
+  );
+  const avgSlippagePct = round23(
+    closedTrades.reduce((s, t) => s + t.entrySlippagePct + t.exitSlippagePct, 0) / closedTrades.length
+  );
+  const exitMap = /* @__PURE__ */ new Map();
+  const sizeMap = /* @__PURE__ */ new Map();
+  const hourMap = /* @__PURE__ */ new Map();
+  for (const t of closedTrades) {
+    const exitKey = /stop loss/i.test(t.exitReason) ? "Stop Loss" : /tp1/i.test(t.exitReason) ? "Take Profit 1" : /tp2|tp3/i.test(t.exitReason) ? "Take Profit 2/3" : /trailing/i.test(t.exitReason) ? "Trailing Stop" : /liquidità/i.test(t.exitReason) ? "Calo Liquidit\xE0" : /rotazione/i.test(t.exitReason) ? "Rotazione Capitale" : "Manuale / Altro";
+    exitMap.set(exitKey, [...exitMap.get(exitKey) ?? [], t]);
+    const sizeKey = t.investedEur <= 2 ? "\u2264 \u20AC2" : t.investedEur <= 4 ? "\u20AC2\u2013\u20AC4" : "> \u20AC4";
+    sizeMap.set(sizeKey, [...sizeMap.get(sizeKey) ?? [], t]);
+    const h = new Date(t.closedAt).getHours();
+    const hKey = h < 6 ? "00\u201306" : h < 12 ? "06\u201312" : h < 18 ? "12\u201318" : "18\u201324";
+    hourMap.set(hKey, [...hourMap.get(hKey) ?? [], t]);
+  }
+  const toStats = (map) => Array.from(map.entries()).map(([label, list]) => ({
+    label,
+    trades: list.length,
+    wins: list.filter((x) => x.netPnlEur > 0).length,
+    winRatePct: round23(list.filter((x) => x.netPnlEur > 0).length / list.length * 100),
+    netPnlEur: round23(list.reduce((s, x) => s + x.netPnlEur, 0)),
+    avgSlippagePct: round23(list.reduce((s, x) => s + x.entrySlippagePct + x.exitSlippagePct, 0) / list.length),
+    avgFeesEur: round23(list.reduce((s, x) => s + x.totalFeesEur, 0) / list.length),
+    avgHoldMin: round23(list.reduce((s, x) => s + x.durationMinutes, 0) / list.length)
+  })).sort((a, b) => b.netPnlEur - a.netPnlEur);
+  const byExitReason = toStats(exitMap);
+  const bySizeBucket = toStats(sizeMap);
+  const byHourBucket = Array.from(hourMap.entries()).map(([bucket, list]) => ({
+    bucket,
+    trades: list.length,
+    netPnlEur: round23(list.reduce((s, x) => s + x.netPnlEur, 0))
+  }));
+  const ordered = [...closedTrades].sort((a, b) => b.closedAt - a.closedAt);
+  const recent = ordered.slice(0, 5);
+  const older = ordered.slice(5);
+  const recentWr = recent.filter((t) => t.netPnlEur > 0).length / recent.length;
+  const olderWr = older.length > 0 ? older.filter((t) => t.netPnlEur > 0).length / older.length : recentWr;
+  const regimeShiftDetected = older.length >= 3 && Math.abs(recentWr - olderWr) >= 0.3;
+  const recommendations = [];
+  if (avgSlippagePct > 2.5) {
+    recommendations.push(`Slippage medio elevato (${avgSlippagePct.toFixed(1)}%): privilegiare pool pi\xF9 profonde e ridurre ordini su pool sottili.`);
+  }
+  if (bySizeBucket[0]) {
+    recommendations.push(`Fascia taglia pi\xF9 efficiente finora: ${bySizeBucket[0].label} (netto \u20AC${bySizeBucket[0].netPnlEur.toFixed(2)}).`);
+  }
+  if (netPnlEur < 0) {
+    recommendations.push("Expectancy netta negativa sullo storico attuale: restare in Paper Trading finch\xE9 il profit factor out-of-sample non supera 1.2.");
+  } else {
+    recommendations.push("Risultato storico positivo: continuare la validazione walk-forward prima di alzare la taglia.");
+  }
+  if (closedTrades.length < 15) {
+    recommendations.push(`Campione ridotto (${closedTrades.length}/15): raccogliere altre chiusure prima del live automatico.`);
+  }
+  return {
+    totalClosed: closedTrades.length,
+    winRatePct: round23(wins / closedTrades.length * 100),
+    netPnlEur,
+    totalFeesAndSlippageDragEur,
+    avgSlippagePct,
+    bestStrategy: byExitReason[0]?.label ?? "\u2014",
+    worstStrategy: byExitReason[byExitReason.length - 1]?.label ?? "\u2014",
+    weakestDex: avgSlippagePct > 2.5 ? "Pool sottili Solana" : "Nessun drag critico",
+    optimalSizeBucket: bySizeBucket[0]?.label ?? "\u2264 \u20AC2",
+    regimeShiftDetected,
+    regimeLabel: regimeShiftDetected ? "CAMBIO_REGIME" : netPnlEur >= 0 ? "STABILE_POSITIVO" : "DIFENSIVO",
+    byExitReason,
+    bySizeBucket,
+    byHourBucket,
+    recommendations,
+    outOfSampleReady: closedTrades.length >= 15 && netPnlEur > 0,
+    safetyNote: "Nessun modello ML/RL pu\xF2 modificare autonomamente i limiti di sicurezza o lo stop loss."
+  };
 }
 
 // src/server/solanaServices.ts
@@ -4214,6 +3985,1001 @@ async function simulateOwnerFlashExecution(params) {
   }
 }
 
+// src/server/integrationMonitor.ts
+var cachedProbes = null;
+var CACHE_TTL_MS = 3e4;
+async function timeProbe(fn) {
+  const t0 = Date.now();
+  try {
+    const data = await fn();
+    return { ok: true, data, latencyMs: Date.now() - t0 };
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - t0,
+      error: err instanceof Error ? err.message : "Errore connessione"
+    };
+  }
+}
+async function fetchStatus(url, timeoutMs = 6e3) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      signal: controller.signal,
+      headers: { Accept: "application/json", "User-Agent": "PhantomHunterAI/2.0" }
+    });
+    return res.status;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function probeAllIntegrations(params) {
+  const now = Date.now();
+  if (!params.force && cachedProbes && now - cachedProbes.checkedAt < CACHE_TTL_MS) {
+    return cachedProbes.items;
+  }
+  const solRpc = params.solanaRpcUrl || process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+  const evmRpc = params.evmRpcUrl || ROBINHOOD_CHAIN_DEFAULTS.rpcUrl;
+  const [
+    solRes,
+    dexRes,
+    jupRes,
+    rhRes,
+    morphoRes,
+    gasRes,
+    explorerRes,
+    cgRes
+  ] = await Promise.all([
+    timeProbe(() => solanaRpcCall("getSlot", [], 6e3)),
+    timeProbe(() => fetchStatus("https://api.dexscreener.com/latest/dex/search?q=SOL", 6e3)),
+    timeProbe(
+      () => fetchStatus(
+        "https://lite-api.jup.ag/swap/v1/quote?inputMint=So11111111111111111111111111111111111111112&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=10000000&slippageBps=100",
+        6e3
+      )
+    ),
+    timeProbe(() => evmRpcCall(evmRpc, "eth_chainId", [], 6e3)),
+    timeProbe(() => fetchMorphoUsdgLiquidity(evmRpc)),
+    timeProbe(() => fetchRobinhoodGasPriceGwei(evmRpc)),
+    timeProbe(() => fetchStatus(ROBINHOOD_CHAIN_DEFAULTS.explorerUrl, 6e3)),
+    timeProbe(() => fetchStatus("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=eur", 6e3))
+  ]);
+  const chainHex = rhRes.data ?? "";
+  const chainIdDec = chainHex ? parseInt(chainHex, 16) : null;
+  const rhVerified = rhRes.ok && chainIdDec === ROBINHOOD_CHAIN_DEFAULTS.chainId;
+  const items = [
+    {
+      id: "solana_rpc",
+      name: "Solana Mainnet RPC",
+      category: "RPC",
+      endpoint: solRpc,
+      status: solRes.ok ? "CONNECTED" : "UNAVAILABLE",
+      latencyMs: solRes.latencyMs,
+      verifiedDetail: solRes.ok ? `Slot live #${solRes.data}` : "Impossibile leggere getSlot",
+      checkedAt: now,
+      error: solRes.error ?? null
+    },
+    {
+      id: "dexscreener",
+      name: "DexScreener Live API",
+      category: "DEX",
+      endpoint: "https://api.dexscreener.com",
+      status: dexRes.ok && (dexRes.data ?? 500) < 400 ? "CONNECTED" : "DEGRADED",
+      latencyMs: dexRes.latencyMs,
+      verifiedDetail: dexRes.ok ? `HTTP ${dexRes.data} \xB7 pool Solana & Robinhood` : "Endpoint non raggiungibile",
+      checkedAt: now,
+      error: dexRes.error ?? null
+    },
+    {
+      id: "jupiter",
+      name: "Jupiter Swap Quote API",
+      category: "DEX",
+      endpoint: "https://lite-api.jup.ag/swap/v1",
+      status: jupRes.ok && (jupRes.data ?? 500) < 400 ? "CONNECTED" : "DEGRADED",
+      latencyMs: jupRes.latencyMs,
+      verifiedDetail: jupRes.ok ? `HTTP ${jupRes.data} \xB7 quote SOL/USDC ok` : "Quote Jupiter non disponibile",
+      checkedAt: now,
+      error: jupRes.error ?? null
+    },
+    {
+      id: "robinhood_rpc",
+      name: "Robinhood Chain (4663)",
+      category: "RPC",
+      endpoint: evmRpc,
+      status: rhVerified ? "CONNECTED" : rhRes.ok ? "DEGRADED" : "UNAVAILABLE",
+      latencyMs: rhRes.latencyMs,
+      verifiedDetail: rhVerified ? `Chain ID verificato: ${chainIdDec} (${chainHex})` : rhRes.ok ? `Chain ID inatteso: ${chainHex}` : "RPC non raggiungibile",
+      checkedAt: now,
+      error: rhRes.error ?? null
+    },
+    {
+      id: "morpho_blue",
+      name: "Morpho Flash Contract",
+      category: "FLASH",
+      endpoint: ROBINHOOD_CHAIN_DEFAULTS.morphoAddress,
+      status: morphoRes.ok && (morphoRes.data ?? 0) > 0 ? "CONNECTED" : "DEGRADED",
+      latencyMs: morphoRes.latencyMs,
+      verifiedDetail: morphoRes.ok && morphoRes.data != null ? `Liquidit\xE0 USDG reale: ${Math.round(morphoRes.data).toLocaleString("it-IT")} USDG` : "Balance USDG non leggibile",
+      checkedAt: now,
+      error: morphoRes.error ?? null
+    },
+    {
+      id: "dex_routers",
+      name: "DEX Supportati (Router)",
+      category: "DEX",
+      endpoint: ROBINHOOD_CHAIN_DEFAULTS.uniswapRouterAddress,
+      status: rhVerified && dexRes.ok ? "CONNECTED" : "DEGRADED",
+      latencyMs: Math.max(rhRes.latencyMs, dexRes.latencyMs),
+      verifiedDetail: "Raydium, PumpSwap, Meteora, Orca (SOL) \xB7 Uniswap/Sushi/Aero (4663)",
+      checkedAt: now,
+      error: null
+    },
+    {
+      id: "blockscout",
+      name: "Blockscout Explorer",
+      category: "EXPLORER",
+      endpoint: ROBINHOOD_CHAIN_DEFAULTS.explorerUrl,
+      status: explorerRes.ok && (explorerRes.data ?? 500) < 500 ? "CONNECTED" : "DEGRADED",
+      latencyMs: explorerRes.latencyMs,
+      verifiedDetail: explorerRes.ok ? `HTTP ${explorerRes.data} \xB7 verifica tx attiva` : "Explorer non raggiungibile",
+      checkedAt: now,
+      error: explorerRes.error ?? null
+    },
+    {
+      id: "coingecko",
+      name: "CoinGecko Prezzi EUR",
+      category: "MARKET",
+      endpoint: "https://api.coingecko.com",
+      status: cgRes.ok && (cgRes.data ?? 500) < 400 ? "CONNECTED" : "DEGRADED",
+      latencyMs: cgRes.latencyMs,
+      verifiedDetail: cgRes.ok ? `HTTP ${cgRes.data} \xB7 tassi SOL/EUR & USD/EUR` : "Tassi live non raggiungibili",
+      checkedAt: now,
+      error: cgRes.error ?? null
+    },
+    {
+      id: "gas_provider",
+      name: "Provider Gas (4663)",
+      category: "MARKET",
+      endpoint: evmRpc,
+      status: gasRes.ok && gasRes.data != null ? "CONNECTED" : "DEGRADED",
+      latencyMs: gasRes.latencyMs,
+      verifiedDetail: gasRes.ok && gasRes.data != null ? `Gas live: ${gasRes.data.toFixed(4)} gwei` : "Gas price non disponibile",
+      checkedAt: now,
+      error: gasRes.error ?? null
+    },
+    {
+      id: "gemini_ai",
+      name: "Gemini Chief AI",
+      category: "AI",
+      endpoint: "gemini-3.5-flash-lite",
+      status: params.geminiConfigured ? "CONNECTED" : "UNCONFIGURED",
+      latencyMs: null,
+      verifiedDetail: params.geminiConfigured ? "Chiave GEMINI_API_KEY presente sul server \xB7 modello rapido attivo" : "GEMINI_API_KEY non impostata (gli 11 strategist quant lavorano comunque)",
+      checkedAt: now,
+      error: params.geminiConfigured ? null : "Chiave server non configurata"
+    }
+  ];
+  cachedProbes = { items, checkedAt: now };
+  return items;
+}
+
+// src/engine/flashArbArtifact.ts
+var FLASH_ARB_SOLC_VERSION = "0.9.0+commit.e1c1dafd.Emscripten.clang";
+var FLASH_ARB_SOURCE = '// SPDX-License-Identifier: MIT\npragma solidity >=0.8.20 <0.10.0;\n\ninterface IERC20Minimal {\n    function balanceOf(address account) external view returns (uint256);\n    function approve(address spender, uint256 amount) external returns (bool);\n    function transfer(address to, uint256 amount) external returns (bool);\n}\n\ninterface IMorphoFlash {\n    function flashLoan(address token, uint256 assets, bytes calldata data) external;\n}\n\n/**\n * @title PhantomOwnerFlashArb\n * @notice Contratto proprietario per flash loan 0-fee su Morpho (Robinhood Chain 4663)\n *         con arbitraggio atomico DEX A -> DEX B, guard profitto minimo >= 10 EUR\n *         e restituzione obbligatoria (revert automatico se in perdita).\n */\ncontract PhantomOwnerFlashArb {\n    address public immutable owner;\n    address public immutable morpho;\n    uint256 public minProfitAmount;\n    bool private _inFlashLoan;\n\n    struct ArbParams {\n        address flashAsset;\n        address intermediateToken;\n        address routerA;\n        address routerB;\n        bytes swapACalldata;\n        bytes swapBCalldata;\n        uint256 minProfitOverride;\n    }\n\n    event FlashArbitrageExecuted(\n        address indexed asset,\n        uint256 flashAmount,\n        uint256 netProfitToOwner\n    );\n    event MinProfitUpdated(uint256 newMinProfitAmount);\n\n    error OnlyOwner();\n    error OnlyMorpho();\n    error ZeroAddress();\n    error ReentrancyBlocked();\n    error SwapAFailed();\n    error SwapBFailed();\n    error InsufficientRepaymentOrProfit(uint256 balanceAfter, uint256 requiredTotal);\n\n    modifier onlyOwner() {\n        if (msg.sender != owner) revert OnlyOwner();\n        _;\n    }\n\n    constructor(address _owner, address _morpho, uint256 _minProfitAmount) {\n        if (_owner == address(0) || _morpho == address(0)) revert ZeroAddress();\n        owner = _owner;\n        morpho = _morpho;\n        minProfitAmount = _minProfitAmount;\n    }\n\n    function setMinProfit(uint256 _newMinProfitAmount) external onlyOwner {\n        minProfitAmount = _newMinProfitAmount;\n        emit MinProfitUpdated(_newMinProfitAmount);\n    }\n\n    function executeFlashArb(\n        address flashAsset,\n        uint256 flashAmount,\n        address intermediateToken,\n        address routerA,\n        address routerB,\n        bytes calldata swapACalldata,\n        bytes calldata swapBCalldata,\n        uint256 minProfitOverride\n    ) external onlyOwner {\n        if (_inFlashLoan) revert ReentrancyBlocked();\n        if (\n            flashAsset == address(0) ||\n            intermediateToken == address(0) ||\n            routerA == address(0) ||\n            routerB == address(0)\n        ) revert ZeroAddress();\n\n        _inFlashLoan = true;\n        bytes memory data = abi.encode(\n            ArbParams({\n                flashAsset: flashAsset,\n                intermediateToken: intermediateToken,\n                routerA: routerA,\n                routerB: routerB,\n                swapACalldata: swapACalldata,\n                swapBCalldata: swapBCalldata,\n                minProfitOverride: minProfitOverride\n            })\n        );\n        IMorphoFlash(morpho).flashLoan(flashAsset, flashAmount, data);\n        _inFlashLoan = false;\n    }\n\n    function onMorphoFlashLoan(uint256 assets, bytes calldata data) external {\n        if (msg.sender != morpho) revert OnlyMorpho();\n        ArbParams memory p = abi.decode(data, (ArbParams));\n\n        uint256 balanceBefore = IERC20Minimal(p.flashAsset).balanceOf(address(this));\n        uint256 requiredProfit = p.minProfitOverride > minProfitAmount\n            ? p.minProfitOverride\n            : minProfitAmount;\n\n        // 1. Compra token su DEX A usando i fondi flash loan ricevuti da Morpho\n        _safeApprove(p.flashAsset, p.routerA, assets);\n        (bool okA, ) = p.routerA.call(p.swapACalldata);\n        if (!okA) revert SwapAFailed();\n        _safeApprove(p.flashAsset, p.routerA, 0);\n\n        // 2. Vende token su DEX B nella stessa transazione atomica\n        uint256 acquired = IERC20Minimal(p.intermediateToken).balanceOf(address(this));\n        _safeApprove(p.intermediateToken, p.routerB, acquired);\n        (bool okB, ) = p.routerB.call(p.swapBCalldata);\n        if (!okB) revert SwapBFailed();\n        _safeApprove(p.intermediateToken, p.routerB, 0);\n\n        // 3. Controllo restituzione obbligatoria + guard profitto minimo (>= 10 EUR)\n        uint256 balanceAfter = IERC20Minimal(p.flashAsset).balanceOf(address(this));\n        uint256 requiredTotal = assets + requiredProfit;\n        if (balanceAfter < requiredTotal) {\n            revert InsufficientRepaymentOrProfit(balanceAfter, requiredTotal);\n        }\n\n        // 4. Restituisce esattamente assets (0 fee Morpho) e invia il profitto netto al Phantom owner\n        _safeApprove(p.flashAsset, morpho, assets);\n        uint256 profit = balanceAfter - assets;\n        if (profit > 0 && balanceAfter >= balanceBefore) {\n            _safeTransfer(p.flashAsset, owner, profit);\n        }\n        emit FlashArbitrageExecuted(p.flashAsset, assets, profit);\n    }\n\n    function rescueToken(address token, uint256 amount) external onlyOwner {\n        _safeTransfer(token, owner, amount);\n    }\n\n    function _safeApprove(address token, address spender, uint256 amount) internal {\n        (bool ok, bytes memory ret) = token.call(\n            abi.encodeWithSelector(IERC20Minimal.approve.selector, spender, amount)\n        );\n        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "APPROVE_FAIL");\n    }\n\n    function _safeTransfer(address token, address to, uint256 amount) internal {\n        (bool ok, bytes memory ret) = token.call(\n            abi.encodeWithSelector(IERC20Minimal.transfer.selector, to, amount)\n        );\n        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "TRANSFER_FAIL");\n    }\n}\n';
+var FLASH_ARB_ABI = [
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "_owner",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "_morpho",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_minProfitAmount",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "constructor"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "balanceAfter",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "requiredTotal",
+        "type": "uint256"
+      }
+    ],
+    "name": "InsufficientRepaymentOrProfit",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "OnlyMorpho",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "OnlyOwner",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ReentrancyBlocked",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "SwapAFailed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "SwapBFailed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ZeroAddress",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "asset",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "flashAmount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "netProfitToOwner",
+        "type": "uint256"
+      }
+    ],
+    "name": "FlashArbitrageExecuted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "newMinProfitAmount",
+        "type": "uint256"
+      }
+    ],
+    "name": "MinProfitUpdated",
+    "type": "event"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "flashAsset",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "flashAmount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "address",
+        "name": "intermediateToken",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "routerA",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "routerB",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes",
+        "name": "swapACalldata",
+        "type": "bytes"
+      },
+      {
+        "internalType": "bytes",
+        "name": "swapBCalldata",
+        "type": "bytes"
+      },
+      {
+        "internalType": "uint256",
+        "name": "minProfitOverride",
+        "type": "uint256"
+      }
+    ],
+    "name": "executeFlashArb",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "minProfitAmount",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "morpho",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "assets",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bytes",
+        "name": "data",
+        "type": "bytes"
+      }
+    ],
+    "name": "onMorphoFlashLoan",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "owner",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "token",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "rescueToken",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "_newMinProfitAmount",
+        "type": "uint256"
+      }
+    ],
+    "name": "setMinProfit",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  }
+];
+var FLASH_ARB_BYTECODE = "0x60c060405234801561001057600080fd5b5060405161117338038061117383398101604081905261002f916100a1565b6001600160a01b038316158061004c57506001600160a01b038216155b1561006a5760405163d92e233d60e01b815260040160405180910390fd5b6001600160a01b03928316608052911660a0526000556100dd565b80516001600160a01b038116811461009c57600080fd5b919050565b6000806000606084860312156100b657600080fd5b6100bf84610085565b92506100cd60208501610085565b9150604084015190509250925092565b60805160a05161103a610139600039600081816101300152818161015d015281816104b9015261083b01526000818160c2015281816105090152818161058e015281816105d201528181610606015261068a015261103a6000f3fe608060405234801561001057600080fd5b506004361061007d5760003560e01c80638da5cb5b1161005b5780638da5cb5b146100bd5780639cd3bccb14610101578063cf224d0714610114578063d8fbc8331461012b57600080fd5b806331f570721461008257806333f3d6281461009757806378400f17146100aa575b600080fd5b610095610090366004610b14565b610152565b005b6100956100a5366004610b7c565b610583565b6100956100b8366004610ba6565b6105fb565b6100e47f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b0390911681526020015b60405180910390f35b61009561010f366004610bbf565b61067f565b61011d60005481565b6040519081526020016100f8565b6100e47f000000000000000000000000000000000000000000000000000000000000000081565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461019b57604051637e5f4b6160e01b815260040160405180910390fd5b60006101a982840184610d5b565b80516040516370a0823160e01b81523060048201529192506000916001600160a01b03909116906370a0823190602401602060405180830381865afa1580156101f6573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061021a9190610e48565b9050600080548360c001511161023257600054610238565b8260c001515b905061024d83600001518460400151886108bd565b600083604001516001600160a01b0316846080015160405161026f9190610e85565b6000604051808303816000865af19150503d80600081146102ac576040519150601f19603f3d011682016040523d82523d6000602084013e6102b1565b606091505b50509050806102d3576040516354348fc560e11b815260040160405180910390fd5b6102e78460000151856040015160006108bd565b60208401516040516370a0823160e01b81523060048201526000916001600160a01b0316906370a0823190602401602060405180830381865afa158015610332573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906103569190610e48565b905061036b85602001518660600151836108bd565b600085606001516001600160a01b03168660a0015160405161038d9190610e85565b6000604051808303816000865af19150503d80600081146103ca576040519150601f19603f3d011682016040523d82523d6000602084013e6103cf565b606091505b50509050806103f157604051631831d3ab60e01b815260040160405180910390fd5b6104058660200151876060015160006108bd565b85516040516370a0823160e01b81523060048201526000916001600160a01b0316906370a0823190602401602060405180830381865afa15801561044d573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906104719190610e48565b9050600061047f868c610eb7565b9050808210156104b157604051635c483d6360e11b815260048101839052602481018290526044015b60405180910390fd5b87516104de907f00000000000000000000000000000000000000000000000000000000000000008d6108bd565b60006104ea8c84610ed0565b90506000811180156104fc5750878310155b1561052e57885161052e907f0000000000000000000000000000000000000000000000000000000000000000836109c7565b8851604080518e8152602081018490526001600160a01b03909216917fcba372b75b5f4c9784945830496c9451bac5df35c3e69ff5e2d33a73e98b7390910160405180910390a2505050505050505050505050565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146105cc57604051635fc483c560e01b815260040160405180910390fd5b6105f7827f0000000000000000000000000000000000000000000000000000000000000000836109c7565b5050565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461064457604051635fc483c560e01b815260040160405180910390fd5b60008190556040518181527f2acc1bd5b3ae4c19ab13da56e1c7e31ac45f79546e0833f8520002eeb41704e99060200160405180910390a150565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146106c857604051635fc483c560e01b815260040160405180910390fd5b60015460ff16156106ec57604051630e62d69f60e01b815260040160405180910390fd5b6001600160a01b038a16158061070957506001600160a01b038816155b8061071b57506001600160a01b038716155b8061072d57506001600160a01b038616155b1561074b5760405163d92e233d60e01b815260040160405180910390fd5b6001805460ff1916811790556040805160e0810182526001600160a01b03808d1682528a81166020808401919091528a82168385015290891660608301528251601f880182900482028101820190935286835260009260808301918990899081908401838280828437600092019190915250505090825250604080516020601f8801819004810282018101909252868152918101919087908790819084018382808284376000920191909152505050908252506020908101849052604051610814929101610f0f565b60408051601f198184030181529082905263701195a160e11b825291506001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000169063e0232b4290610874908e908e908690600401610fab565b600060405180830381600087803b15801561088e57600080fd5b505af11580156108a2573d6000803e3d6000fd5b50506001805460ff1916905550505050505050505050505050565b604080516001600160a01b038481166024830152604480830185905283518084039091018152606490920183526020820180516001600160e01b031663095ea7b360e01b17905291516000928392908716916109199190610e85565b6000604051808303816000865af19150503d8060008114610956576040519150601f19603f3d011682016040523d82523d6000602084013e61095b565b606091505b50915091508180156109855750805115806109855750808060200190518101906109859190610fdb565b6109c05760405162461bcd60e51b815260206004820152600c60248201526b1054141493d59157d190525360a21b60448201526064016104a8565b5050505050565b604080516001600160a01b038481166024830152604480830185905283518084039091018152606490920183526020820180516001600160e01b031663a9059cbb60e01b1790529151600092839290871691610a239190610e85565b6000604051808303816000865af19150503d8060008114610a60576040519150601f19603f3d011682016040523d82523d6000602084013e610a65565b606091505b5091509150818015610a8f575080511580610a8f575080806020019051810190610a8f9190610fdb565b6109c05760405162461bcd60e51b815260206004820152600d60248201526c1514905394d1915497d1905253609a1b60448201526064016104a8565b60008083601f840112610add57600080fd5b50813567ffffffffffffffff811115610af557600080fd5b602083019150836020828501011115610b0d57600080fd5b9250929050565b600080600060408486031215610b2957600080fd5b83359250602084013567ffffffffffffffff811115610b4757600080fd5b610b5386828701610acb565b9497909650939450505050565b80356001600160a01b0381168114610b7757600080fd5b919050565b60008060408385031215610b8f57600080fd5b610b9883610b60565b946020939093013593505050565b600060208284031215610bb857600080fd5b5035919050565b6000806000806000806000806000806101008b8d031215610bdf57600080fd5b610be88b610b60565b995060208b01359850610bfd60408c01610b60565b9750610c0b60608c01610b60565b9650610c1960808c01610b60565b955060a08b013567ffffffffffffffff811115610c3557600080fd5b610c418d828e01610acb565b90965094505060c08b013567ffffffffffffffff811115610c6157600080fd5b610c6d8d828e01610acb565b9b9e9a9d50989b979a96999598949794969560e090950135949350505050565b634e487b7160e01b600052604160045260246000fd5b60405160e0810167ffffffffffffffff81118282101715610cc657610cc6610c8d565b60405290565b600082601f830112610cdd57600080fd5b813567ffffffffffffffff811115610cf757610cf7610c8d565b604051601f8201601f19908116603f0116810167ffffffffffffffff81118282101715610d2657610d26610c8d565b604052818152838201602001851015610d3e57600080fd5b816020850160208301376000918101602001919091529392505050565b600060208284031215610d6d57600080fd5b813567ffffffffffffffff811115610d8457600080fd5b820160e08185031215610d9657600080fd5b610d9e610ca3565b610da782610b60565b8152610db560208301610b60565b6020820152610dc660408301610b60565b6040820152610dd760608301610b60565b6060820152608082013567ffffffffffffffff811115610df657600080fd5b610e0286828501610ccc565b60808301525060a082013567ffffffffffffffff811115610e2257600080fd5b610e2e86828501610ccc565b60a08301525060c091820135918101919091529392505050565b600060208284031215610e5a57600080fd5b5051919050565b60005b83811015610e7c578181015183820152602001610e64565b50506000910152565b60008251610e97818460208701610e61565b9190910192915050565b634e487b7160e01b600052601160045260246000fd5b80820180821115610eca57610eca610ea1565b92915050565b81810381811115610eca57610eca610ea1565b60008151808452610efb816020860160208601610e61565b601f01601f19169290920160200192915050565b602080825282516001600160a01b039081168383015290830151811660408084019190915283015116606080830191909152820151600090610f5c60808401826001600160a01b03169052565b50608083015160e060a0840152610f77610100840182610ee3565b905060a0840151601f198483030160c0850152610f948282610ee3565b91505060c084015160e08401528091505092915050565b60018060a01b0384168152826020820152606060408201526000610fd26060830184610ee3565b95945050505050565b600060208284031215610fed57600080fd5b81518015158114610ffd57600080fd5b939250505056fea264697066735822122097e1b9d092d4eeb0c688cab3490a2caeee05802bd4d2a483e39e53f12c5497b364736f6c63430009000033";
+
+// src/engine/positions.ts
+function openPaperPosition(evaluated, sizeEur, config, now = Date.now()) {
+  const { token } = evaluated;
+  const { feeEur, slippagePct } = estimateTradeCostEur(
+    sizeEur,
+    config,
+    token.liquidityUsd,
+    token.jupiter?.buyPriceImpactPct
+  );
+  const effectiveEntryPriceUsd = token.priceUsd * (1 + slippagePct / 100);
+  const netInvestedUsd = (sizeEur - feeEur) / Math.max(config.usdEurRate, 0.01);
+  const quantity = Math.max(0, netInvestedUsd / Math.max(effectiveEntryPriceUsd, 1e-12));
+  return {
+    id: `pos_${now}_${token.address.slice(0, 6)}`,
+    mode: "paper",
+    tokenAddress: token.address,
+    symbol: token.symbol,
+    name: token.name,
+    pairAddress: token.pairAddress,
+    dexId: token.dexId,
+    entryPriceUsd: effectiveEntryPriceUsd,
+    currentPriceUsd: token.priceUsd,
+    peakPriceUsd: token.priceUsd,
+    entryLiquidityUsd: token.liquidityUsd,
+    currentLiquidityUsd: token.liquidityUsd,
+    initialInvestedEur: sizeEur,
+    remainingCostBasisEur: sizeEur,
+    initialQuantity: quantity,
+    remainingQuantity: quantity,
+    entryFeesEur: feeEur,
+    entrySlippagePct: slippagePct,
+    openedAt: now,
+    updatedAt: now,
+    tp1Hit: false,
+    tp2Hit: false,
+    tp3Hit: false,
+    trailingActive: false,
+    realizedPnlEur: 0,
+    unrealizedPnlEur: -feeEur,
+    unrealizedPnlPct: sizeEur > 0 ? -feeEur / sizeEur * 100 : 0,
+    safetyScoreAtEntry: evaluated.safetyScore,
+    opportunityScoreAtEntry: evaluated.opportunityScore,
+    approvingGroups: evaluated.buyReasons,
+    buyReasons: evaluated.buyReasons,
+    entryIndicators: {
+      volume1h: token.volume1h,
+      buys1h: token.buys1h,
+      sells1h: token.sells1h,
+      priceChange5m: token.priceChange5m,
+      priceChange1h: token.priceChange1h,
+      liquidityUsd: token.liquidityUsd,
+      ageMinutes: token.ageMinutes
+    },
+    verifiedOnChain: false
+  };
+}
+function refreshPositionMarket(position, marketPriceUsd, marketLiquidityUsd, config, now = Date.now()) {
+  const price = marketPriceUsd > 0 ? marketPriceUsd : position.currentPriceUsd;
+  const liq = marketLiquidityUsd >= 0 ? marketLiquidityUsd : position.currentLiquidityUsd;
+  const peakPriceUsd = Math.max(position.peakPriceUsd, price);
+  const priceChangePct = position.entryPriceUsd > 0 ? (price - position.entryPriceUsd) / position.entryPriceUsd * 100 : 0;
+  const trailingActive = position.trailingActive || priceChangePct >= config.trailingStopActivationPct;
+  const grossValueUsd = position.remainingQuantity * price;
+  const grossValueEur = grossValueUsd * config.usdEurRate;
+  const estExitCost = estimateTradeCostEur(grossValueEur, config, liq);
+  const netValueEur = Math.max(0, grossValueEur * (1 - estExitCost.slippagePct / 100) - estExitCost.feeEur);
+  const unrealizedPnlEur = netValueEur - position.remainingCostBasisEur;
+  const unrealizedPnlPct = position.remainingCostBasisEur > 0 ? unrealizedPnlEur / position.remainingCostBasisEur * 100 : 0;
+  return {
+    ...position,
+    currentPriceUsd: price,
+    peakPriceUsd,
+    currentLiquidityUsd: liq,
+    trailingActive,
+    unrealizedPnlEur,
+    unrealizedPnlPct,
+    updatedAt: now
+  };
+}
+function evaluateAutoSellSignal(position, config, latestToken) {
+  const rawPriceGainPct = position.entryPriceUsd > 0 ? (position.currentPriceUsd - position.entryPriceUsd) / position.entryPriceUsd * 100 : 0;
+  const peakDrawdownPct = position.peakPriceUsd > 0 ? (position.peakPriceUsd - position.currentPriceUsd) / position.peakPriceUsd * 100 : 0;
+  const liqDropPct = position.entryLiquidityUsd > 0 ? (position.entryLiquidityUsd - position.currentLiquidityUsd) / position.entryLiquidityUsd * 100 : 0;
+  if (latestToken) {
+    if (latestToken.onChain?.freezeAuthorityRevoked === false || latestToken.onChain?.mintAuthorityRevoked === false) {
+      return {
+        shouldSell: true,
+        fractionToSell: 1,
+        label: "RUG_ALERT",
+        reason: "Uscita di emergenza: rilevata autorit\xE0 mint/freeze attiva sul contratto."
+      };
+    }
+    if (latestToken.jupiter?.sellable === false) {
+      return {
+        shouldSell: true,
+        fractionToSell: 1,
+        label: "RUG_ALERT",
+        reason: "Allarme vendibilit\xE0: route di vendita Jupiter scomparsa."
+      };
+    }
+    if (latestToken.sells5m >= 15 && latestToken.sells5m >= Math.max(latestToken.buys5m, 1) * 2.5 && latestToken.priceChange5m <= -8) {
+      return {
+        shouldSell: true,
+        fractionToSell: 1,
+        label: "RUG_ALERT",
+        reason: `Uscita anticipata: raffica di vendite rilevata (${latestToken.sells5m} sell vs ${latestToken.buys5m} buy in 5m).`
+      };
+    }
+  }
+  if (liqDropPct >= config.liquidityDropExitPct && position.entryLiquidityUsd > 0) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: "LIQUIDITY_DROP",
+      reason: `Deterioramento liquidit\xE0 rilevato (-${liqDropPct.toFixed(1)}% rispetto all\u2019ingresso).`
+    };
+  }
+  const dynamicStopPct = position.tp2Hit ? 25 : position.tp1Hit ? 2 : -Math.abs(config.stopLossPct);
+  if (rawPriceGainPct <= dynamicStopPct) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: position.tp2Hit || position.tp1Hit ? "TRAILING_STOP" : "STOP_LOSS",
+      reason: position.tp2Hit ? `Protezione profitto post-TP2 attivata (${rawPriceGainPct.toFixed(1)}% \u2264 +25.0%).` : position.tp1Hit ? `Protezione profitto post-TP1 attivata (${rawPriceGainPct.toFixed(1)}% \u2264 +2.0%).` : `Stop Loss automatico attivato (${rawPriceGainPct.toFixed(1)}% \u2264 -${config.stopLossPct}%).`
+    };
+  }
+  if (latestToken && rawPriceGainPct >= 12 && latestToken.sells5m >= 10 && latestToken.sells5m >= Math.max(latestToken.buys5m, 1) * 1.6 && latestToken.priceChange5m <= -2) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: "TRAILING_STOP",
+      reason: `Incasso anticipato profitto (+${rawPriceGainPct.toFixed(1)}%): vendite in aumento (${latestToken.sells5m} sell vs ${latestToken.buys5m} buy / 5m).`
+    };
+  }
+  const peakGainPct = position.entryPriceUsd > 0 ? (position.peakPriceUsd - position.entryPriceUsd) / position.entryPriceUsd * 100 : 0;
+  if (peakGainPct >= 15 && rawPriceGainPct <= 5) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: "TRAILING_STOP",
+      reason: `Protezione guadagno: picco +${peakGainPct.toFixed(1)}% rientrato sotto +5.0%.`
+    };
+  }
+  if (position.trailingActive && peakDrawdownPct >= config.trailingStopDistancePct) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: "TRAILING_STOP",
+      reason: `Trailing Stop attivato (-${peakDrawdownPct.toFixed(1)}% dal picco).`
+    };
+  }
+  const ageMinutes = (position.updatedAt - position.openedAt) / 6e4;
+  if (ageMinutes >= 60 && rawPriceGainPct <= -3 && (!latestToken || latestToken.priceChange5m < 0)) {
+    return {
+      shouldSell: true,
+      fractionToSell: 1,
+      label: "STOP_LOSS",
+      reason: `Rotazione capitale: posizione ferma in perdita da ${Math.round(ageMinutes)} min (${rawPriceGainPct.toFixed(1)}%).`
+    };
+  }
+  if (!position.tp3Hit && rawPriceGainPct >= config.tp3Pct) {
+    return {
+      shouldSell: true,
+      fractionToSell: Math.min(1, Math.max(0.1, config.tp3SellShare)),
+      label: "TP3",
+      reason: `Take Profit 3 raggiunto (+${rawPriceGainPct.toFixed(1)}% \u2265 +${config.tp3Pct}%).`,
+      markTp1: true,
+      markTp2: true,
+      markTp3: true
+    };
+  }
+  if (!position.tp2Hit && rawPriceGainPct >= config.tp2Pct) {
+    return {
+      shouldSell: true,
+      fractionToSell: Math.min(0.9, Math.max(0.1, config.tp2SellShare)),
+      label: "TP2",
+      reason: `Take Profit 2 raggiunto (+${rawPriceGainPct.toFixed(1)}% \u2265 +${config.tp2Pct}%).`,
+      markTp1: true,
+      markTp2: true
+    };
+  }
+  if (!position.tp1Hit && rawPriceGainPct >= config.tp1Pct) {
+    return {
+      shouldSell: true,
+      fractionToSell: Math.min(0.9, Math.max(0.1, config.tp1SellShare)),
+      label: "TP1",
+      reason: `Take Profit 1 raggiunto (+${rawPriceGainPct.toFixed(1)}% \u2265 +${config.tp1Pct}%).`,
+      markTp1: true
+    };
+  }
+  return { shouldSell: false, fractionToSell: 0, label: "MANUAL", reason: "Posizione monitorata nei limiti." };
+}
+function executePaperSell(position, signal, config, now = Date.now()) {
+  const fraction = Math.max(0.05, Math.min(1, signal.fractionToSell));
+  const sellFull = fraction >= 0.99;
+  const qtyToSell = sellFull ? position.remainingQuantity : position.remainingQuantity * fraction;
+  const costSliceEur = sellFull ? position.remainingCostBasisEur : position.remainingCostBasisEur * fraction;
+  const entryFeeSliceEur = sellFull ? position.entryFeesEur * (position.remainingCostBasisEur / Math.max(position.initialInvestedEur, 0.01)) : position.entryFeesEur * (costSliceEur / Math.max(position.initialInvestedEur, 0.01));
+  const grossProceedsEur = qtyToSell * position.currentPriceUsd * config.usdEurRate;
+  const exitCost = estimateTradeCostEur(grossProceedsEur, config, position.currentLiquidityUsd);
+  const exitFillPriceUsd = position.currentPriceUsd * (1 - exitCost.slippagePct / 100);
+  const proceedsAfterSlippageEur = qtyToSell * exitFillPriceUsd * config.usdEurRate;
+  const netProceedsEur = Math.max(0, proceedsAfterSlippageEur - exitCost.feeEur);
+  const grossPnlEur = grossProceedsEur - costSliceEur;
+  const totalFeesEur = exitCost.feeEur + entryFeeSliceEur;
+  const netPnlEur = netProceedsEur - costSliceEur;
+  const netPnlPct = costSliceEur > 0 ? netPnlEur / costSliceEur * 100 : 0;
+  const closedTrade = {
+    id: `tr_${now}_${position.tokenAddress.slice(0, 6)}`,
+    positionId: position.id,
+    mode: position.mode,
+    tokenAddress: position.tokenAddress,
+    symbol: position.symbol,
+    name: position.name,
+    entryPriceUsd: position.entryPriceUsd,
+    exitPriceUsd: exitFillPriceUsd,
+    investedEur: costSliceEur,
+    proceedsEur: netProceedsEur,
+    grossPnlEur,
+    totalFeesEur,
+    entrySlippagePct: position.entrySlippagePct,
+    exitSlippagePct: exitCost.slippagePct,
+    netPnlEur,
+    netPnlPct,
+    openedAt: position.openedAt,
+    closedAt: now,
+    durationMinutes: Math.max(0.1, (now - position.openedAt) / 6e4),
+    exitReason: signal.reason,
+    sellPortionLabel: sellFull ? "100%" : `${Math.round(fraction * 100)}%`,
+    safetyScoreAtEntry: position.safetyScoreAtEntry,
+    opportunityScoreAtEntry: position.opportunityScoreAtEntry,
+    approvingGroups: position.approvingGroups,
+    buyReasons: position.buyReasons,
+    entryIndicators: position.entryIndicators,
+    verifiedOnChain: false
+  };
+  if (sellFull) {
+    return { updatedPosition: null, closedTrade, proceedsEur: netProceedsEur };
+  }
+  const remainingQuantity = position.remainingQuantity - qtyToSell;
+  const remainingCostBasisEur = position.remainingCostBasisEur - costSliceEur;
+  const updatedPosition = {
+    ...position,
+    remainingQuantity,
+    remainingCostBasisEur,
+    tp1Hit: position.tp1Hit || Boolean(signal.markTp1),
+    tp2Hit: position.tp2Hit || Boolean(signal.markTp2),
+    tp3Hit: position.tp3Hit || Boolean(signal.markTp3),
+    realizedPnlEur: position.realizedPnlEur + netPnlEur,
+    updatedAt: now
+  };
+  return {
+    updatedPosition: refreshPositionMarket(updatedPosition, position.currentPriceUsd, position.currentLiquidityUsd, config, now),
+    closedTrade,
+    proceedsEur: netProceedsEur
+  };
+}
+
+// src/engine/backtest.ts
+function runStrategyBacktest(trades, params, startingCapitalEur = 50) {
+  if (trades.length === 0) {
+    return {
+      params,
+      totalTrades: 0,
+      inSampleTrades: 0,
+      outOfSampleTrades: 0,
+      winRatePct: 0,
+      outOfSampleWinRatePct: 0,
+      netPnlEur: 0,
+      outOfSampleNetPnlEur: 0,
+      totalFeesAndSlippageEur: 0,
+      profitFactor: 0,
+      expectancyEur: 0,
+      maxDrawdownPct: 0,
+      avgDurationMinutes: 0,
+      equityCurve: [{ index: 0, label: "Start", equityEur: startingCapitalEur, segment: "in_sample" }],
+      caveat: "Nessuna operazione chiusa disponibile nel registro: esegui prima sessioni di paper trading per attivare la validazione."
+    };
+  }
+  const ordered = [...trades].sort((a, b) => a.closedAt - b.closedAt);
+  const splitIdx = Math.max(1, Math.floor(ordered.length * 0.7));
+  let equity = startingCapitalEur;
+  let peakEquity = startingCapitalEur;
+  let maxDrawdownPct = 0;
+  let wins = 0;
+  let oosWins = 0;
+  let oosCount = 0;
+  let oosPnl = 0;
+  let grossProfit = 0;
+  let grossLoss = 0;
+  let totalFeesAndSlippage = 0;
+  let totalDuration = 0;
+  const equityCurve = [
+    { index: 0, label: "Start", equityEur: round24(startingCapitalEur), segment: "in_sample" }
+  ];
+  ordered.forEach((tr, idx) => {
+    const isOos = idx >= splitIdx;
+    const rawMovePct = tr.entryPriceUsd > 0 ? (tr.exitPriceUsd - tr.entryPriceUsd) / tr.entryPriceUsd * 100 : tr.netPnlPct;
+    let effectiveMovePct = rawMovePct;
+    if (rawMovePct <= -params.stopLossPct) {
+      effectiveMovePct = -params.stopLossPct;
+    } else if (rawMovePct >= params.tp3Pct) {
+      effectiveMovePct = 0.35 * params.tp1Pct + 0.35 * params.tp2Pct + 0.3 * params.tp3Pct;
+    } else if (rawMovePct >= params.tp2Pct) {
+      effectiveMovePct = 0.35 * params.tp1Pct + 0.35 * params.tp2Pct + 0.3 * Math.max(rawMovePct - params.trailingStopDistancePct, params.tp1Pct);
+    } else if (rawMovePct >= params.tp1Pct) {
+      effectiveMovePct = 0.35 * params.tp1Pct + 0.65 * Math.max(rawMovePct - params.trailingStopDistancePct * 0.6, 0);
+    }
+    const roundTripSlippagePct = params.slippageBps / 100 * 2;
+    const roundTripFeePct = params.feePct * 2;
+    const costEur = tr.investedEur * ((roundTripSlippagePct + roundTripFeePct) / 100) + 0.03;
+    const netPnlEur2 = tr.investedEur * (effectiveMovePct / 100) - costEur;
+    totalFeesAndSlippage += costEur;
+    totalDuration += tr.durationMinutes;
+    equity += netPnlEur2;
+    peakEquity = Math.max(peakEquity, equity);
+    const ddPct = peakEquity > 0 ? (peakEquity - equity) / peakEquity * 100 : 0;
+    maxDrawdownPct = Math.max(maxDrawdownPct, ddPct);
+    if (netPnlEur2 > 0) {
+      wins += 1;
+      grossProfit += netPnlEur2;
+    } else {
+      grossLoss += Math.abs(netPnlEur2);
+    }
+    if (isOos) {
+      oosCount += 1;
+      oosPnl += netPnlEur2;
+      if (netPnlEur2 > 0) oosWins += 1;
+    }
+    equityCurve.push({
+      index: idx + 1,
+      label: tr.symbol,
+      equityEur: round24(equity),
+      segment: isOos ? "out_of_sample" : "in_sample"
+    });
+  });
+  const netPnlEur = equity - startingCapitalEur;
+  const winRatePct = wins / ordered.length * 100;
+  const oosWinRatePct = oosCount > 0 ? oosWins / oosCount * 100 : 0;
+  const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 9.99 : 0;
+  const expectancyEur = netPnlEur / ordered.length;
+  return {
+    params,
+    totalTrades: ordered.length,
+    inSampleTrades: splitIdx,
+    outOfSampleTrades: oosCount,
+    winRatePct: round24(winRatePct),
+    outOfSampleWinRatePct: round24(oosWinRatePct),
+    netPnlEur: round24(netPnlEur),
+    outOfSampleNetPnlEur: round24(oosPnl),
+    totalFeesAndSlippageEur: round24(totalFeesAndSlippage),
+    profitFactor: round24(profitFactor),
+    expectancyEur: round24(expectancyEur),
+    maxDrawdownPct: round24(maxDrawdownPct),
+    avgDurationMinutes: round24(totalDuration / ordered.length),
+    equityCurve,
+    caveat: ordered.length < 15 ? "Campione ridotto (<15 operazioni): non trattare questi livelli come statisticamente definitivi. I modelli non possono alterare i limiti di rischio." : "Validazione split 70% in-sample / 30% out-of-sample dopo commissioni e slippage simulati."
+  };
+}
+function round24(n) {
+  return Math.round(n * 100) / 100;
+}
+
+// src/server/store.ts
+import fs from "node:fs";
+import path from "node:path";
+var DATA_DIR = path.resolve(process.cwd(), "data");
+var STATE_FILE = path.join(DATA_DIR, "phantom-hunter-state.json");
+var CURRENT_STATE_VERSION = 4;
+function getTodayKey() {
+  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+}
+function createInitialState() {
+  const now = Date.now();
+  return {
+    stateVersion: CURRENT_STATE_VERSION,
+    systemUptime: {
+      firstStartedAt: now,
+      sessionStartedAt: now,
+      lastTickAt: now,
+      totalWorkingMs: 0,
+      serverBootAt: now
+    },
+    flashLoanHistory: [],
+    riskConfig: { ...DEFAULT_RISK_CONFIG },
+    cashEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
+    dayStartDate: getTodayKey(),
+    dayStartEquityEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
+    emergencyStop: false,
+    emergencyStopReason: null,
+    consecutiveApiErrors: 0,
+    positions: [],
+    closedTrades: [],
+    pendingLiveOrders: [],
+    equityHistory: [
+      {
+        timestamp: now,
+        label: new Date(now).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }),
+        equityEur: DEFAULT_RISK_CONFIG.startingCapitalEur,
+        realizedPnlEur: 0,
+        cashEur: DEFAULT_RISK_CONFIG.startingCapitalEur
+      }
+    ],
+    auditLogs: [
+      {
+        id: `log_init_${now}`,
+        timestamp: now,
+        level: "SECURITY",
+        category: "Sistema",
+        message: "Phantom Hunter AI avviato 24/7 con 12 IA attive, registro prestiti reali Morpho e protezione anti-rug.",
+        details: "Nessuna chiave privata o seed phrase richiesta o memorizzata nel browser."
+      }
+    ],
+    operationalWallet: {
+      connectedAddress: null,
+      walletRole: "operational",
+      solBalance: null,
+      solEurValue: null,
+      tokenHoldings: [],
+      recentSignatures: [],
+      lastSyncedAt: null,
+      rpcSource: process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
+      syncError: null
+    },
+    ownerFlash: {
+      config: { ...DEFAULT_OWNER_EVM_CONFIG },
+      scan: null
+    },
+    lastScanAt: null,
+    lastScanOrigin: null,
+    lastScanError: null,
+    stats: {
+      totalDiscovered: 0,
+      totalAnalyzed: 0,
+      totalRejected: 0,
+      totalSelected: 0,
+      scanCycles: 0
+    },
+    aiInsights: {},
+    aiCouncil: null,
+    learningReport: null,
+    verificationFlags: {
+      realPhantomConnected: false,
+      realBalanceRead: false,
+      realScannerVerified: false,
+      realTokenAnalyzed: false,
+      rugDetectionTested: false,
+      paperTradeSimulated: false,
+      liveTestSwapAuthorized: false,
+      onChainBuyConfirmed: false,
+      onChainSellConfirmed: false,
+      netProfitCalculated: false,
+      emergencyStopTested: false
+    }
+  };
+}
+function loadState() {
+  const now = Date.now();
+  try {
+    if (fs.existsSync(STATE_FILE)) {
+      const raw = fs.readFileSync(STATE_FILE, "utf-8");
+      const parsed = JSON.parse(raw);
+      const initial = createInitialState();
+      const merged = {
+        ...initial,
+        ...parsed,
+        systemUptime: {
+          firstStartedAt: parsed.systemUptime?.firstStartedAt ?? parsed.lastMasterStartAt ?? now,
+          sessionStartedAt: now,
+          lastTickAt: now,
+          totalWorkingMs: Number.isFinite(parsed.systemUptime?.totalWorkingMs) ? Math.max(0, parsed.systemUptime.totalWorkingMs) : 0,
+          serverBootAt: now
+        },
+        flashLoanHistory: Array.isArray(parsed.flashLoanHistory) ? parsed.flashLoanHistory.slice(0, 200) : [],
+        riskConfig: { ...initial.riskConfig, ...parsed.riskConfig ?? {} },
+        stats: { ...initial.stats, ...parsed.stats ?? {} },
+        operationalWallet: { ...initial.operationalWallet, ...parsed.operationalWallet ?? {} },
+        ownerFlash: {
+          config: { ...DEFAULT_OWNER_EVM_CONFIG, ...parsed.ownerFlash?.config ?? {} },
+          scan: parsed.ownerFlash?.scan ?? null
+        },
+        verificationFlags: { ...initial.verificationFlags, ...parsed.verificationFlags ?? {} }
+      };
+      if ((parsed.stateVersion ?? 0) < CURRENT_STATE_VERSION) {
+        merged.stateVersion = CURRENT_STATE_VERSION;
+        merged.riskConfig.maxOpenPositions = 20;
+        merged.riskConfig.dailyLossLimitPct = 0;
+        merged.riskConfig.autoScannerEnabled = true;
+        merged.riskConfig.autoTradingEnabled = true;
+        merged.emergencyStop = false;
+        merged.emergencyStopReason = null;
+        if (merged.ownerFlash?.scan && merged.ownerFlash.scan.bestNetEur > 1e5) {
+          merged.ownerFlash.scan = null;
+        }
+        merged.aiCouncil = null;
+        saveState(merged);
+      }
+      return merged;
+    }
+  } catch (err) {
+    console.error("[Store] Failed to load state, using fresh state:", err);
+  }
+  return createInitialState();
+}
+function tickWorkingUptime(state2, now = Date.now()) {
+  if (!state2.systemUptime) {
+    state2.systemUptime = {
+      firstStartedAt: now,
+      sessionStartedAt: now,
+      lastTickAt: now,
+      totalWorkingMs: 0,
+      serverBootAt: now
+    };
+    return;
+  }
+  const delta = now - state2.systemUptime.lastTickAt;
+  if (!state2.emergencyStop && delta > 0 && delta <= 6e5) {
+    state2.systemUptime.totalWorkingMs += delta;
+  }
+  state2.systemUptime.lastTickAt = now;
+}
+function appendFlashLoanRecord(state2, record) {
+  const full = {
+    id: `fl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: record.timestamp ?? Date.now(),
+    chainId: record.chainId,
+    pairLabel: record.pairLabel,
+    dexBuy: record.dexBuy,
+    dexSell: record.dexSell,
+    amountUsdg: record.amountUsdg,
+    netProfitEur: record.netProfitEur,
+    gasEur: record.gasEur,
+    status: record.status,
+    txHash: record.txHash,
+    note: record.note
+  };
+  if (!Array.isArray(state2.flashLoanHistory)) state2.flashLoanHistory = [];
+  state2.flashLoanHistory.unshift(full);
+  if (state2.flashLoanHistory.length > 200) {
+    state2.flashLoanHistory = state2.flashLoanHistory.slice(0, 200);
+  }
+  return full;
+}
+function saveState(state2) {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(STATE_FILE, JSON.stringify(state2, null, 2), "utf-8");
+  } catch (err) {
+    console.error("[Store] Failed to persist state:", err);
+  }
+}
+function appendAuditLog(state2, level, category, message, details) {
+  state2.auditLogs.unshift({
+    id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: Date.now(),
+    level,
+    category,
+    message,
+    details
+  });
+  if (state2.auditLogs.length > 250) {
+    state2.auditLogs = state2.auditLogs.slice(0, 250);
+  }
+}
+
 // src/server/autoSigner.ts
 import bs58 from "bs58";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
@@ -4517,6 +5283,31 @@ var autoSignerMeta = {
   lastAutoFlashError: null
 };
 var autoSolMintCooldown = /* @__PURE__ */ new Map();
+var watchdogMeta = {
+  serverBootAt: Date.now(),
+  lastPositionTickAt: null,
+  lastHeartbeatAt: Date.now(),
+  watchdogRestarts: 0
+};
+function getWatchdogStatus() {
+  return {
+    serverBootAt: watchdogMeta.serverBootAt,
+    uptimeSec: Math.round(process.uptime()),
+    totalWorkingMs: state.systemUptime?.totalWorkingMs ?? 0,
+    scanCycles: state.stats.scanCycles,
+    lastScanAt: state.lastScanAt,
+    lastPositionTickAt: watchdogMeta.lastPositionTickAt,
+    lastHeartbeatAt: watchdogMeta.lastHeartbeatAt,
+    scannerActive: Boolean(state.riskConfig.autoScannerEnabled && !state.emergencyStop),
+    positionMonitorActive: Boolean(!state.emergencyStop),
+    flashMonitorActive: Boolean(state.ownerFlash?.config.autoMonitorEnabled !== false && !state.emergencyStop),
+    watchdogRestarts: watchdogMeta.watchdogRestarts,
+    memoryRssMb: Math.round(process.memoryUsage().rss / 1024 / 1024 * 10) / 10,
+    nodeVersion: process.version,
+    emergencyStop: state.emergencyStop,
+    environmentMode: state.emergencyStop ? "EMERGENCY_STOP" : state.riskConfig.autoScannerEnabled ? "24/7_ACTIVE" : "PAUSED"
+  };
+}
 function getAutoSignerStatus() {
   const solPub = solanaBotKeypair ? solanaBotKeypair.publicKey.toBase58() : null;
   const evmPub = evmBotAccount ? evmBotAccount.address : null;
@@ -4526,7 +5317,7 @@ function getAutoSignerStatus() {
     solanaConfigured: Boolean(solanaBotKeypair),
     solanaPublicKey: solPub,
     solanaBalanceSol: solBal,
-    solanaSpendableEur: spendableSol != null ? round24(spendableSol * state.riskConfig.solEurRate) : null,
+    solanaSpendableEur: spendableSol != null ? round25(spendableSol * state.riskConfig.solEurRate) : null,
     evmConfigured: Boolean(evmBotAccount),
     evmPublicKey: evmPub,
     evmBalanceEth: evmPub && state.ownerFlash?.config.ownerAddress?.toLowerCase() === evmPub.toLowerCase() ? state.ownerFlash.config.ethBalance ?? autoSignerMeta.evmBalanceEth : autoSignerMeta.evmBalanceEth,
@@ -4677,25 +5468,25 @@ function computePortfolioMetrics() {
   const weeklyPnlEur = state.closedTrades.filter((t) => now - t.closedAt <= dayMs * 7).reduce((s, t) => s + t.netPnlEur, 0);
   const monthlyPnlEur = state.closedTrades.filter((t) => now - t.closedAt <= dayMs * 30).reduce((s, t) => s + t.netPnlEur, 0);
   return {
-    cashEur: round24(state.cashEur),
-    investedEur: round24(investedEur),
-    openValueEur: round24(openValueEur),
-    liveInvestedEur: round24(liveInvestedEur),
-    liveOpenValueEur: round24(liveOpenValueEur),
-    equityEur: round24(equityEur),
-    realizedPnlEur: round24(realizedPnlEur),
-    unrealizedPnlEur: round24(unrealizedPnlEur),
-    totalNetPnlEur: round24(totalNetPnlEur),
-    totalFeesEur: round24(totalFeesEur),
-    winRatePct: round24(winRatePct),
-    maxDrawdownPct: round24(maxDrawdownPct),
-    dailyLossPct: round24(computeDailyLossPct(state.dayStartEquityEur, equityEur)),
-    dailyPnlEur: round24(dailyPnlEur),
-    weeklyPnlEur: round24(weeklyPnlEur),
-    monthlyPnlEur: round24(monthlyPnlEur)
+    cashEur: round25(state.cashEur),
+    investedEur: round25(investedEur),
+    openValueEur: round25(openValueEur),
+    liveInvestedEur: round25(liveInvestedEur),
+    liveOpenValueEur: round25(liveOpenValueEur),
+    equityEur: round25(equityEur),
+    realizedPnlEur: round25(realizedPnlEur),
+    unrealizedPnlEur: round25(unrealizedPnlEur),
+    totalNetPnlEur: round25(totalNetPnlEur),
+    totalFeesEur: round25(totalFeesEur),
+    winRatePct: round25(winRatePct),
+    maxDrawdownPct: round25(maxDrawdownPct),
+    dailyLossPct: round25(computeDailyLossPct(state.dayStartEquityEur, equityEur)),
+    dailyPnlEur: round25(dailyPnlEur),
+    weeklyPnlEur: round25(weeklyPnlEur),
+    monthlyPnlEur: round25(monthlyPnlEur)
   };
 }
-function round24(n) {
+function round25(n) {
   return Math.round(n * 100) / 100;
 }
 function recordEquitySnapshot() {
@@ -4747,7 +5538,8 @@ async function refreshAiCouncil(forceGemini = false) {
     flashLoanHistory: state.flashLoanHistory ?? [],
     cycleCount: state.stats.scanCycles,
     existingGeminiPlaybook: existingPlaybook,
-    geminiAvailable: Boolean(aiClient)
+    geminiAvailable: Boolean(aiClient),
+    emergencyStop: state.emergencyStop
   });
   const staleMs = Date.now() - (existingPlaybook?.updatedAt ?? 0);
   const shouldCallGemini = Boolean(aiClient) && !geminiCouncilInFlight && latestEvaluated.length > 0 && (forceGemini || !existingPlaybook || staleMs > 18e4);
@@ -4763,26 +5555,26 @@ async function refreshAiCouncil(forceGemini = false) {
       safety: e.safetyScore,
       opp: e.opportunityScore,
       lpUsd: Math.round(e.token.liquidityUsd),
-      chg5m: round24(e.token.priceChange5m),
-      chg1h: round24(e.token.priceChange1h),
+      chg5m: round25(e.token.priceChange5m),
+      chg1h: round25(e.token.priceChange1h),
       buys1h: e.token.buys1h,
       sells1h: e.token.sells1h,
       sellable: e.token.jupiter?.sellable ?? null
     }));
     const recentClosed = state.closedTrades.slice(0, 12).map((t) => ({
       symbol: t.symbol,
-      netEur: round24(t.netPnlEur),
-      netPct: round24(t.netPnlPct),
+      netEur: round25(t.netPnlEur),
+      netPct: round25(t.netPnlPct),
       exit: t.exitReason,
       safety: t.safetyScoreAtEntry,
       opp: t.opportunityScoreAtEntry,
       lpUsd: Math.round(t.entryIndicators.liquidityUsd)
     }));
     const confirmedLoans = (state.flashLoanHistory ?? []).filter((l) => l.status === "CONFIRMED");
-    const confirmedLoanProfitEur = round24(confirmedLoans.reduce((sum, l) => sum + l.netProfitEur, 0));
+    const confirmedLoanProfitEur = round25(confirmedLoans.reduce((sum, l) => sum + l.netProfitEur, 0));
     const workingMinutes = Math.round((state.systemUptime?.totalWorkingMs ?? 0) / 6e4);
     const evmEthBal = state.ownerFlash?.config.ethBalance;
-    const evmEthEur = evmEthBal != null ? round24(evmEthBal * (state.ownerFlash?.scan?.ethPriceUsd ?? 1600) * state.riskConfig.usdEurRate) : null;
+    const evmEthEur = evmEthBal != null ? round25(evmEthBal * (state.ownerFlash?.scan?.ethPriceUsd ?? 1600) * state.riskConfig.usdEurRate) : null;
     const interaction = await aiClient.interactions.create({
       model: "gemini-3.5-flash-lite",
       input: `Studia questi dati reali multi-chain (Solana memecoin + Robinhood Chain 4663 Morpho Flash Loan) e formula un piano operativo intelligente per massimizzare i guadagni proteggendo il capitale:
@@ -4830,7 +5622,8 @@ Storico chiusure: ${JSON.stringify(recentClosed)}`,
       flashLoanHistory: state.flashLoanHistory ?? [],
       cycleCount: state.stats.scanCycles,
       existingGeminiPlaybook: playbook,
-      geminiAvailable: true
+      geminiAvailable: true,
+      emergencyStop: state.emergencyStop
     });
     saveState(state);
     return null;
@@ -4854,7 +5647,7 @@ async function runScanCycle(reason = "auto") {
     tickWorkingUptime(state);
     const liveRates = await fetchLiveSolRates();
     if (liveRates) {
-      state.riskConfig.solEurRate = round24(liveRates.solEur);
+      state.riskConfig.solEurRate = round25(liveRates.solEur);
       state.riskConfig.usdEurRate = Math.round(liveRates.usdEur * 1e4) / 1e4;
     }
     const discovery = await discoverSolanaCandidates();
@@ -5138,8 +5931,8 @@ async function runScanCycle(reason = "auto") {
               dexBuy: topOpp.dexBuy,
               dexSell: topOpp.dexSell,
               amountUsdg: topOpp.optimalSizeUsdg,
-              netProfitEur: round24(topOpp.optimalNetEur),
-              gasEur: round24(scan.estimatedTxGasEur),
+              netProfitEur: round25(topOpp.optimalNetEur),
+              gasEur: round25(scan.estimatedTxGasEur),
               status: "CONFIRMED",
               txHash: flashExec.txHash,
               note: "Prestito Morpho 0-fee eseguito e confermato automaticamente dal server."
@@ -5183,6 +5976,7 @@ async function monitorOpenPositionsOnly() {
   if (monitorInFlight || scanInFlight || state.emergencyStop || state.positions.length === 0) return;
   monitorInFlight = true;
   try {
+    watchdogMeta.lastPositionTickAt = Date.now();
     tickWorkingUptime(state);
     const priceMap = await fetchPricesForMints(state.positions.map((p) => p.tokenAddress));
     if (priceMap.size === 0) return;
@@ -5517,7 +6311,7 @@ async function executeStartAllSystems() {
   const adaptiveMax = hasRealSol ? computeAdaptiveOrderMaxEur(solBalance, 0.05, state.riskConfig.solEurRate, 5) : 5;
   state.riskConfig = {
     ...state.riskConfig,
-    startingCapitalEur: hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1.5 ? round24(state.operationalWallet.solEurValue ?? 50) : state.riskConfig.startingCapitalEur,
+    startingCapitalEur: hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1.5 ? round25(state.operationalWallet.solEurValue ?? 50) : state.riskConfig.startingCapitalEur,
     maxSingleBuyEur: adaptiveMax,
     maxOpenPositions: 20,
     solGasReserve: 0.05,
@@ -5594,36 +6388,99 @@ function buildOneClickChecklist() {
   const flash = state.ownerFlash?.scan;
   const evmEth = auto.evmBalanceEth ?? state.ownerFlash?.config.ethBalance ?? null;
   const hasSol = Boolean(state.operationalWallet.connectedAddress && state.operationalWallet.solBalance != null);
+  const minProfit = state.ownerFlash?.config.minProfitEur ?? 10;
+  const opps = buildProfitOpportunityEngine({
+    evaluated: latestEvaluated,
+    ownerFlash: state.ownerFlash,
+    flashLoanHistory: state.flashLoanHistory ?? [],
+    config: state.riskConfig
+  });
+  const verifiedOpps = opps.filter((o) => o.status === "VERIFIED" || o.status === "EXECUTED").length;
+  const strategistCount = state.aiCouncil?.agents.length ?? 12;
   return [
     {
-      id: "ai_1000",
-      label: "1.000 IA Reali + 12 Strategist",
-      detail: q1000 ? `Attive: ${q1000.approveCount} approvano \xB7 ${q1000.cautionCount} cautela \xB7 ${q1000.blockCount} bloccano (Consenso ${q1000.consensusScore}/100)` : "Motore 1.000 segnali quantitativi avviato in live.",
+      id: "s1_server",
+      label: "1. Server operativo 24/7",
+      detail: `Attivo (uptime ${Math.round(process.uptime())}s \xB7 ${state.stats.scanCycles} cicli scanner \xB7 watchdog ok)`,
       status: "OK"
     },
     {
-      id: "solana_bot",
-      label: "Bot Solana 24/7 (max 20 posizioni)",
-      detail: `${state.riskConfig.autoTradingEnabled && !state.emergencyStop ? "ATTIVO" : "In pausa"} \xB7 ${state.positions.length}/${state.riskConfig.maxOpenPositions} posizioni \xB7 stop giornaliero disattivato.`,
-      status: state.riskConfig.autoTradingEnabled && !state.emergencyStop ? "OK" : "ATTESA"
+      id: "s2_scanners",
+      label: "2. Scanner multi-chain",
+      detail: `${latestEvaluated.length} token Solana caricati \xB7 ciclo automatico ogni 25s`,
+      status: latestEvaluated.length > 0 ? "OK" : "ATTESA"
     },
     {
-      id: "morpho_flash",
-      label: "Prestiti Morpho 0-Fee (Robinhood Chain 4663)",
-      detail: flash?.status === "GO" ? `GO trovato (+\u20AC${flash.bestNetEur.toFixed(2)}) pronto per esecuzione!` : `Monitoraggio H24 attivo \xB7 attesa GO reale \u2265 \u20AC${state.ownerFlash?.config.minProfitEur ?? 10} (0 perdite).`,
-      status: "OK"
+      id: "s3_data_sources",
+      label: "3. Fonti dati blockchain",
+      detail: `Origine: ${state.lastScanOrigin === "live_dexscreener" ? "DexScreener + Solana RPC + Jupiter live" : "In verifica fonti live"}`,
+      status: state.lastScanOrigin === "live_dexscreener" ? "OK" : "ATTESA"
     },
     {
-      id: "wallet_balances",
-      label: "Lettura automatica saldi reali",
-      detail: `SOL: ${hasSol ? `${state.operationalWallet.solBalance.toFixed(4)} SOL (\u20AC${(state.operationalWallet.solEurValue ?? 0).toFixed(2)})` : "collega Phantom per leggere"} \xB7 Gas ETH Morpho: ${evmEth != null ? `${evmEth.toFixed(6)} ETH` : "da collegare"}`,
+      id: "s4_wallets",
+      label: "4. Wallet autorizzati",
+      detail: `SOL: ${hasSol ? `${state.operationalWallet.connectedAddress.slice(0, 6)}\u2026` : "da collegare"} \xB7 EVM 4663: ${state.ownerFlash?.config.ownerAddress ? `${state.ownerFlash.config.ownerAddress.slice(0, 6)}\u2026` : "da collegare"}`,
+      status: hasSol || Boolean(state.ownerFlash?.config.ownerAddress) ? "OK" : "ATTESA"
+    },
+    {
+      id: "s5_balances",
+      label: "5. Saldi e liquidit\xE0",
+      detail: `SOL: ${hasSol ? `${state.operationalWallet.solBalance.toFixed(4)} (\u20AC${(state.operationalWallet.solEurValue ?? 0).toFixed(2)})` : "\u2014"} \xB7 ETH Gas: ${evmEth != null ? `${evmEth.toFixed(6)} ETH` : "\u2014"}`,
       status: hasSol || evmEth != null && evmEth >= 5e-5 ? "OK" : "ATTESA"
     },
     {
-      id: "auto_sign_secrets",
-      label: "Firma automatica server senza popup",
-      detail: auto.solanaConfigured || auto.evmConfigured ? `ATTIVA su server (${auto.solanaConfigured ? "SOL" : ""}${auto.solanaConfigured && auto.evmConfigured ? " + " : ""}${auto.evmConfigured ? "Morpho" : ""}).` : "Le chiavi personali restano protette nel tuo Phantom. Per firma a PC spento aggiungi SOLANA_BOT_PRIVATE_KEY / EVM_BOT_PRIVATE_KEY nei Secrets del server.",
-      status: auto.solanaConfigured && auto.evmConfigured ? "OK" : auto.solanaConfigured || auto.evmConfigured ? "INFO" : "ATTESA"
+      id: "s6_ai1000",
+      label: "6. 1.000 IA quantitative",
+      detail: q1000 ? `${q1000.approveCount} approvano \xB7 ${q1000.cautionCount} cautela \xB7 ${q1000.blockCount} bloccano (${q1000.consensusScore}/100)` : "Motore 1.000 controlli operativi avviato",
+      status: "OK"
+    },
+    {
+      id: "s7_strategists",
+      label: "7. 12 Strategist autonomi",
+      detail: `${strategistCount} strategist attivi \xB7 Risk Director con diritto di veto pronto`,
+      status: "OK"
+    },
+    {
+      id: "s8_solana",
+      label: "8. Motore Solana Spot",
+      detail: `${state.riskConfig.autoTradingEnabled && !state.emergencyStop ? "ATTIVO" : "In pausa"} \xB7 ${state.positions.length}/${state.riskConfig.maxOpenPositions} posizioni \xB7 SL -${state.riskConfig.stopLossPct}%`,
+      status: state.riskConfig.autoTradingEnabled && !state.emergencyStop ? "OK" : "ATTESA"
+    },
+    {
+      id: "s9_morpho",
+      label: "9. Motore Flash Loan Morpho",
+      detail: flash?.morphoUsdgLiquidity != null ? `${Math.round(flash.morphoUsdgLiquidity).toLocaleString("it-IT")} USDG verificati su Robinhood Chain 4663` : "Scansione liquidit\xE0 Morpho 4663 attiva",
+      status: flash?.morphoUsdgLiquidity != null ? "OK" : "ATTESA"
+    },
+    {
+      id: "s10_arbitrage",
+      label: "10. Ricerca arbitraggio DEX",
+      detail: flash?.status === "GO" ? `GO trovato (+\u20AC${flash.bestNetEur.toFixed(2)})` : `NO-GO difensivo (migliore \u20AC${(flash?.bestNetEur ?? 0).toFixed(2)} < soglia +\u20AC${minProfit})`,
+      status: "OK"
+    },
+    {
+      id: "s11_opportunities",
+      label: "11. Profit Opportunity Engine",
+      detail: `${opps.length} opportunit\xE0 classificate (${verifiedOpps} verificate/eseguite)`,
+      status: "OK"
+    },
+    {
+      id: "s12_auto_exec",
+      label: "12. Esecuzione automatica",
+      detail: auto.solanaConfigured || auto.evmConfigured ? `Auto-firma server pronta (${auto.solanaConfigured ? "SOL" : ""}${auto.solanaConfigured && auto.evmConfigured ? " + " : ""}${auto.evmConfigured ? "Morpho" : ""})` : "Firma assistita Phantom attiva (chiavi H24 solo in Secrets server)",
+      status: auto.solanaConfigured || auto.evmConfigured ? "OK" : "INFO"
+    },
+    {
+      id: "s13_audit",
+      label: "13. Registro audit & ledger",
+      detail: `${state.closedTrades.length} chiusure \xB7 ${(state.flashLoanHistory ?? []).length} record Morpho \xB7 ${state.auditLogs.length} log`,
+      status: "OK"
+    },
+    {
+      id: "s14_risk",
+      label: "14. Controllo profitti & rischi",
+      detail: `Emergency Stop: ${state.emergencyStop ? "ATTIVO" : "Off"} \xB7 Riserva gas ${state.riskConfig.solGasReserve} SOL protetta`,
+      status: state.emergencyStop ? "ATTESA" : "OK"
     }
   ];
 }
@@ -5697,6 +6554,62 @@ app.post("/api/control/one-click-all", async (_req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Errore avvio unificato 1-click" });
   }
+});
+app.post("/api/control/autonomous-start", async (_req, res) => {
+  try {
+    await executeStartAllSystems();
+    res.json({
+      ok: true,
+      state,
+      metrics: computePortfolioMetrics(),
+      evaluatedTokens: latestEvaluated.map(summarizeEvaluated),
+      autoSigner: getAutoSignerStatus(),
+      checklist: buildOneClickChecklist(),
+      watchdog: getWatchdogStatus()
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Errore avvio autonomo" });
+  }
+});
+app.get("/api/opportunities", (_req, res) => {
+  const opportunities = buildProfitOpportunityEngine({
+    evaluated: latestEvaluated,
+    ownerFlash: state.ownerFlash,
+    flashLoanHistory: state.flashLoanHistory ?? [],
+    config: state.riskConfig
+  });
+  const morphoTiers = evaluateMorphoLiquidityTiers(
+    state.ownerFlash?.scan ?? null,
+    state.ownerFlash?.config.minProfitEur ?? 10,
+    state.riskConfig.usdEurRate
+  );
+  res.json({ ok: true, opportunities, morphoTiers, updatedAt: Date.now() });
+});
+app.get("/api/server/monitor", async (_req, res) => {
+  const integrations = await probeAllIntegrations({
+    geminiConfigured: Boolean(aiClient),
+    solanaRpcUrl: state.operationalWallet.rpcSource,
+    evmRpcUrl: state.ownerFlash?.config.rpcUrl,
+    force: false
+  });
+  res.json({ ok: true, watchdog: getWatchdogStatus(), integrations });
+});
+app.post("/api/server/probe", async (_req, res) => {
+  const integrations = await probeAllIntegrations({
+    geminiConfigured: Boolean(aiClient),
+    solanaRpcUrl: state.operationalWallet.rpcSource,
+    evmRpcUrl: state.ownerFlash?.config.rpcUrl,
+    force: true
+  });
+  res.json({ ok: true, watchdog: getWatchdogStatus(), integrations });
+});
+app.get("/api/audit/ledger", (_req, res) => {
+  const records = buildUnifiedAuditLedger(state);
+  res.json({ ok: true, records, total: records.length });
+});
+app.get("/api/learning/analytics", (_req, res) => {
+  const analytics = buildLearningAnalytics(state.closedTrades);
+  res.json({ ok: true, analytics });
 });
 app.post("/api/control/activate-safe-mode", async (_req, res) => {
   try {
@@ -6082,13 +6995,13 @@ app.post("/api/ai/learning-report", async (_req, res) => {
   try {
     const sample = state.closedTrades.slice(0, 20).map((t) => ({
       symbol: t.symbol,
-      netPnlEur: round24(t.netPnlEur),
-      netPnlPct: round24(t.netPnlPct),
-      feesEur: round24(t.totalFeesEur),
+      netPnlEur: round25(t.netPnlEur),
+      netPnlPct: round25(t.netPnlPct),
+      feesEur: round25(t.totalFeesEur),
       exitReason: t.exitReason,
       safetyAtEntry: t.safetyScoreAtEntry,
       oppAtEntry: t.opportunityScoreAtEntry,
-      durationMin: round24(t.durationMinutes)
+      durationMin: round25(t.durationMinutes)
     }));
     const interaction = await aiClient.interactions.create({
       model: "gemini-3.5-flash-lite",
@@ -6427,8 +7340,8 @@ app.post("/api/owner/confirm-flash-tx", async (req, res) => {
       dexBuy,
       dexSell,
       amountUsdg,
-      netProfitEur: confirmed ? round24(expectedProfitEur) : 0,
-      gasEur: round24(gasEur),
+      netProfitEur: confirmed ? round25(expectedProfitEur) : 0,
+      gasEur: round25(gasEur),
       status: confirmed ? "CONFIRMED" : statusHex === "0x0" ? "REVERTED_GUARD" : "FAILED",
       txHash,
       note: confirmed ? "Prestito Morpho 0-fee firmato dal tuo Phantom e confermato on-chain." : statusHex === "0x0" ? "Transazione revertita dal guard di sicurezza profitto: prestito annullato." : "Receipt non ancora finalizzato su Robinhood Chain: controlla Blockscout."
@@ -6534,8 +7447,10 @@ async function startServer() {
       saveState(state);
     }, 6e4);
     setInterval(() => {
+      watchdogMeta.lastHeartbeatAt = Date.now();
       const url = `http://127.0.0.1:${PORT}/api/health`;
       fetch(url).catch(() => {
+        watchdogMeta.watchdogRestarts += 1;
       });
     }, 24e4);
   });

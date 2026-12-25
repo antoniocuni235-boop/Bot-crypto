@@ -12,6 +12,13 @@ import {
 import { buildAiCouncilReport } from './aiCouncil';
 import { buildQuantum1000Report } from './quantum1000';
 import {
+  MORPHO_TARGET_TIERS_USDG,
+  buildLearningAnalytics,
+  buildProfitOpportunityEngine,
+  buildUnifiedAuditLedger,
+  evaluateMorphoLiquidityTiers,
+} from './profitEngine';
+import {
   ROBINHOOD_CHAIN_DEFAULTS,
   encodeExecuteFlashArbCalldata,
   encodeOwnerFlashDeployData,
@@ -390,9 +397,36 @@ test('adaptive wallet sizing and multi-agent AI council scale to real wallet bal
   assert.equal(report.topSetup?.symbol, 'NOVA');
   assert.ok(report.agents.some((a) => a.id === 'allocator' && a.finding.includes('€205.00')));
   assert.ok(report.agents.some((a) => a.id === 'flash_arbitrage'));
-  assert.ok(report.agents.some((a) => a.id === 'cross_dex_arb'));
-  assert.ok(report.agents.some((a) => a.id === 'whale_tracker'));
+  assert.ok(report.agents.some((a) => a.id === 'mev_protection'));
+  assert.ok(report.agents.some((a) => a.id === 'risk_director' && a.canVeto === true && a.vetoActive === false));
+  assert.ok(report.agents.some((a) => a.id === 'execution_director'));
+  assert.ok(report.agents.some((a) => a.id === 'global_intel'));
   assert.ok(report.profitIdeas.length >= 2);
+
+  // Risk Director MUST activate veto when Emergency Stop is enabled
+  const vetoedReport = buildAiCouncilReport({
+    evaluated: [good],
+    closedTrades: [],
+    positions: [],
+    config: DEFAULT_RISK_CONFIG,
+    wallet: {
+      connectedAddress: null,
+      walletRole: 'operational',
+      solBalance: null,
+      solEurValue: null,
+      tokenHoldings: [],
+      recentSignatures: [],
+      lastSyncedAt: null,
+      rpcSource: 'https://api.mainnet-beta.solana.com',
+      syncError: null,
+    },
+    cycleCount: 1,
+    emergencyStop: true,
+  });
+  const rd = vetoedReport.agents.find((a) => a.id === 'risk_director');
+  assert.equal(rd?.vetoActive, true);
+  assert.equal(rd?.status, 'VETO_ATTIVO');
+  assert.equal(vetoedReport.marketRegime, 'DIFENSIVO');
 });
 
 test('Morpho 0-fee flash-loan optimizer rejects 10M on small Robinhood pools, picks optimal size, and gates GO >= €10', () => {
@@ -748,10 +782,164 @@ test('quantum 1,000-signal real AI ensemble produces 1,000 distinct signals acro
   }
   for (const s of healthyRes.signals) {
     assert.ok(s.score >= 0 && s.score <= 100 && Number.isFinite(s.score));
+    assert.ok(s.functionDesc.length > 5);
+    assert.ok(s.dataUsed.length > 5);
+    assert.ok(s.confidence >= 0 && s.confidence <= 100);
+    assert.ok(s.lastRunAt > 0);
   }
   assert.ok(
     healthyRes.report.consensusScore > rugRes.report.consensusScore,
     `Expected healthy (${healthyRes.report.consensusScore}) > rug (${rugRes.report.consensusScore})`
   );
 });
+
+test('V2.0 Profit Opportunity Engine, 8-tier Morpho check, unified audit ledger, and learning analytics work honestly', () => {
+  const ctx = {
+    config: DEFAULT_RISK_CONFIG,
+    cashEur: 50,
+    dayStartEquityEur: 50,
+    currentEquityEur: 50,
+    openPositions: [],
+    emergencyStop: false,
+    consecutiveApiErrors: 0,
+  };
+  const good = evaluateTokenCandidate(makeHealthyToken(), ctx);
+  const rug = evaluateTokenCandidate(makeRugToken(), ctx);
+
+  // 8-tier Morpho check matches exact requested USDG tiers
+  const scanReport = evaluateCrossDexFlashArb({
+    pools: [
+      {
+        dexId: 'uniswap',
+        pairAddress: '0x1111111111111111111111111111111111111111',
+        tokenSymbol: 'WETH',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        quoteSymbol: 'USDG',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        priceUsd: 2500,
+        liquidityUsd: 80_000,
+        volume24hUsd: 200_000,
+      },
+      {
+        dexId: 'sushiswap',
+        pairAddress: '0x2222222222222222222222222222222222222222',
+        tokenSymbol: 'WETH',
+        tokenAddress: ROBINHOOD_CHAIN_DEFAULTS.wethAddress,
+        quoteSymbol: 'USDG',
+        quoteAddress: ROBINHOOD_CHAIN_DEFAULTS.usdgAddress,
+        priceUsd: 2508,
+        liquidityUsd: 90_000,
+        volume24hUsd: 180_000,
+      },
+    ],
+    minProfitEur: 10,
+    usdEurRate: 0.92,
+    gasPriceGwei: 0.02,
+    ethPriceUsd: 2500,
+    morphoUsdgLiquidity: 64_000_000,
+  });
+
+  const tiers = evaluateMorphoLiquidityTiers(scanReport, 10, 0.92);
+  assert.equal(tiers.length, 8);
+  assert.deepEqual(
+    tiers.map((t) => t.tierUsdg),
+    [...MORPHO_TARGET_TIERS_USDG]
+  );
+  // 10M USDG on $80k pool MUST be marked IMPOSSIBLE (too much slippage)
+  assert.equal(tiers[tiers.length - 1].verdict, 'IMPOSSIBLE');
+  assert.equal(tiers[tiers.length - 1].atomicRepayable, false);
+
+  // Ultimate Profit Opportunity Engine classifies healthy as VERIFIED and rug as IMPOSSIBLE
+  const opps = buildProfitOpportunityEngine({
+    evaluated: [good, rug],
+    ownerFlash: {
+      config: {
+        ...ROBINHOOD_CHAIN_DEFAULTS,
+        ownerAddress: null,
+        contractAddress: null,
+        contractVerified: false,
+        contractOwnerOnChain: null,
+        ethBalance: null,
+        minProfitEur: 10,
+        lastCheckedAt: null,
+        checkError: null,
+      },
+      scan: scanReport,
+    },
+    flashLoanHistory: [],
+    config: DEFAULT_RISK_CONFIG,
+  });
+  assert.ok(opps.some((o) => o.symbol === 'NOVA' && o.status === 'VERIFIED'));
+  assert.ok(opps.some((o) => o.symbol === 'SCAMFREE' && o.status === 'IMPOSSIBLE'));
+
+  // Unified audit ledger uses exact requested statuses
+  const ledger = buildUnifiedAuditLedger({
+    riskConfig: DEFAULT_RISK_CONFIG,
+    cashEur: 50,
+    dayStartDate: '2026-12-25',
+    dayStartEquityEur: 50,
+    emergencyStop: false,
+    emergencyStopReason: null,
+    consecutiveApiErrors: 0,
+    positions: [],
+    closedTrades: [],
+    pendingLiveOrders: [],
+    equityHistory: [],
+    auditLogs: [],
+    flashLoanHistory: [
+      {
+        id: 'fl_1',
+        timestamp: Date.now(),
+        chainId: 4663,
+        pairLabel: 'WETH/USDG',
+        dexBuy: 'uniswap',
+        dexSell: 'sushiswap',
+        amountUsdg: 10000,
+        netProfitEur: 0,
+        gasEur: 0,
+        status: 'SIMULATION_BLOCKED',
+        txHash: null,
+        note: 'Guard blocked unprofitable sim',
+      },
+    ],
+    operationalWallet: {
+      connectedAddress: null,
+      walletRole: 'operational',
+      solBalance: null,
+      solEurValue: null,
+      tokenHoldings: [],
+      recentSignatures: [],
+      lastSyncedAt: null,
+      rpcSource: 'https://api.mainnet-beta.solana.com',
+      syncError: null,
+    },
+    lastScanAt: null,
+    lastScanOrigin: null,
+    lastScanError: null,
+    stats: { totalDiscovered: 0, totalAnalyzed: 0, totalRejected: 0, totalSelected: 0, scanCycles: 0 },
+    aiInsights: {},
+    learningReport: null,
+    verificationFlags: {
+      realPhantomConnected: false,
+      realBalanceRead: false,
+      realScannerVerified: false,
+      realTokenAnalyzed: false,
+      rugDetectionTested: false,
+      paperTradeSimulated: false,
+      liveTestSwapAuthorized: false,
+      onChainBuyConfirmed: false,
+      onChainSellConfirmed: false,
+      netProfitCalculated: false,
+      emergencyStopTested: false,
+    },
+  });
+  assert.equal(ledger.length, 1);
+  assert.equal(ledger[0].status, 'SIMULATED');
+
+  // Learning analytics handles empty history gracefully
+  const emptyLearn = buildLearningAnalytics([]);
+  assert.equal(emptyLearn.totalClosed, 0);
+  assert.equal(emptyLearn.outOfSampleReady, false);
+});
+
 
