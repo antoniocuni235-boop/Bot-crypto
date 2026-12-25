@@ -2098,7 +2098,14 @@ async function startServer() {
         void monitorOpenPositionsOnly();
       }
     }, 10000);
+
+    // 24/7 Keep-Alive Heartbeat interval (pings self every 4 minutes to prevent cloud platform idle sleep)
+    setInterval(() => {
+      const url = `http://127.0.0.1:${PORT}/api/health`;
+      fetch(url).catch(() => {});
+    }, 240_000);
   });
 }
 
 void startServer();
+
