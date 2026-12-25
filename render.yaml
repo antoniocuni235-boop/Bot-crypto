@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: phantom-hunter-ai
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: NODE_ENV
+        value: production
+      - key: SOLANA_RPC_URL
+        value: https://api.mainnet-beta.solana.com
+      - key: JUPITER_API_BASE
+        value: https://lite-api.jup.ag
+      - key: GEMINI_API_KEY
+        sync: false

@@ -22,15 +22,15 @@
     "minSafetyScore": 68,
     "minOpportunityScore": 58,
     "maxConsecutiveApiErrors": 5,
-    "solEurRate": 56.28,
-    "usdEurRate": 0.9336,
+    "solEurRate": 57.08,
+    "usdEurRate": 0.9337,
     "autoTradingEnabled": true,
     "autoScannerEnabled": true,
     "mode": "paper"
   },
   "cashEur": 44.3354833724979,
-  "dayStartDate": "2026-12-24",
-  "dayStartEquityEur": 50,
+  "dayStartDate": "2026-12-25",
+  "dayStartEquityEur": 44.34,
   "emergencyStop": true,
   "emergencyStopReason": "Limite perdita giornaliera superato (11.32% ≥ 5%). Bot fermato automaticamente.",
   "consecutiveApiErrors": 0,
@@ -237,9 +237,30 @@
       "equityEur": 44.34,
       "realizedPnlEur": -5.66,
       "cashEur": 44.34
+    },
+    {
+      "timestamp": 1798158721779,
+      "label": "00:32:01",
+      "equityEur": 44.34,
+      "realizedPnlEur": -5.66,
+      "cashEur": 44.34
+    },
+    {
+      "timestamp": 1798158751249,
+      "label": "00:32:31",
+      "equityEur": 44.34,
+      "realizedPnlEur": -5.66,
+      "cashEur": 44.34
     }
   ],
   "auditLogs": [
+    {
+      "id": "log_1798158721032_6onaq",
+      "timestamp": 1798158721032,
+      "level": "INFO",
+      "category": "Rischio",
+      "message": "Nuova giornata contabile (2026-12-25): equity di riferimento €44.34."
+    },
     {
       "id": "log_1798149841725_2pwio",
       "timestamp": 1798149841725,
@@ -335,15 +356,15 @@
     "rpcSource": "https://api.mainnet-beta.solana.com",
     "syncError": null
   },
-  "lastScanAt": 1798149947636,
+  "lastScanAt": 1798158751153,
   "lastScanOrigin": "live_dexscreener",
   "lastScanError": null,
   "stats": {
-    "totalDiscovered": 392,
-    "totalAnalyzed": 392,
-    "totalRejected": 354,
-    "totalSelected": 26,
-    "scanCycles": 14
+    "totalDiscovered": 448,
+    "totalAnalyzed": 448,
+    "totalRejected": 406,
+    "totalSelected": 29,
+    "scanCycles": 16
   },
   "aiInsights": {},
   "learningReport": null,

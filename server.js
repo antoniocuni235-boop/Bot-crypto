@@ -3663,7 +3663,10 @@ ${JSON.stringify(sample)}`,
   }
 });
 async function startServer() {
-  const isProd = process.env.NODE_ENV === "production";
+  const distDir = path2.resolve(process.cwd(), "dist");
+  const hasBuiltDist = fs2.existsSync(path2.join(distDir, "index.html"));
+  const isBundledServer = process.argv[1]?.endsWith("server.js") ?? false;
+  const isProd = process.env.NODE_ENV === "production" || isBundledServer && hasBuiltDist;
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -3672,7 +3675,6 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path2.resolve(process.cwd(), "dist");
     const srcAssets = path2.resolve(process.cwd(), "src/assets");
     if (fs2.existsSync(srcAssets)) {
       app.use("/src/assets", express.static(srcAssets));
