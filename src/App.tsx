@@ -898,23 +898,39 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050608] text-[#F2F4F7] flex">
-      {/* Desktop Left Sidebar — 14 Sections */}
-      <aside className="hidden lg:flex flex-col w-64 shrink-0 border-r border-white/[0.07] bg-[#07090D] sticky top-0 h-screen overflow-y-auto">
-        <div className="h-16 px-5 flex items-center border-b border-white/[0.07]">
+    <div className="min-h-screen bg-transparent text-[#F7F3E9] flex">
+      {/* Desktop Left Sidebar — 15 Sections */}
+      <aside className="hidden lg:flex flex-col w-64 shrink-0 border-r border-[#D4AF37]/18 bg-[#080604]/95 backdrop-blur-md sticky top-0 h-screen overflow-y-auto">
+        <div className="h-16 px-5 flex items-center border-b border-[#D4AF37]/16">
           <button
             type="button"
             onClick={() => selectTab('overview')}
-            className="font-display text-base font-bold tracking-tight text-[#F2F4F7] whitespace-nowrap"
+            className="inline-flex items-center gap-2.5 font-display text-base font-extrabold tracking-tight whitespace-nowrap"
           >
-            Phantom <span className="text-[#E8CA64]">Hunter AI</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 28 28"
+              className="w-6 h-6 shrink-0"
+              fill="none"
+            >
+              <defs>
+                <linearGradient id="phGoldCrest" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#FFF0B8" />
+                  <stop offset="50%" stopColor="#D4AF37" />
+                  <stop offset="100%" stopColor="#9E7312" />
+                </linearGradient>
+              </defs>
+              <polygon points="14,2 25,8.5 25,19.5 14,26 3,19.5 3,8.5" stroke="url(#phGoldCrest)" strokeWidth="1.6" fill="rgba(212,175,55,0.12)" />
+              <path d="M14 7.5L19.5 14L14 20.5L8.5 14L14 7.5Z" fill="url(#phGoldCrest)" />
+            </svg>
+            <span className="gold-text-metal">Phantom Hunter AI</span>
           </button>
         </div>
 
         <nav aria-label="Navigazione sezioni" className="flex-1 px-3 py-4 space-y-5">
           {navGroups.map((group) => (
             <div key={group} className="space-y-1">
-              <p className="px-2.5 text-[10px] font-semibold tracking-wider text-[#6B7280] uppercase">
+              <p className="px-2.5 text-[10px] font-semibold tracking-[0.14em] text-[#9E8B60]">
                 {group}
               </p>
               {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
@@ -927,8 +943,8 @@ export default function App() {
                     onClick={() => selectTab(item.id)}
                     className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[#D4AF37]/14 text-[#E8CA64] border border-[#D4AF37]/30'
-                        : 'text-[#9BA3B0] hover:text-[#F2F4F7] hover:bg-white/[0.04] border border-transparent'
+                        ? 'bg-gradient-to-r from-[#D4AF37]/20 via-[#D4AF37]/10 to-transparent text-[#F7DC84] border border-[#D4AF37]/38 shadow-[inset_0_1px_0_rgba(255,238,176,0.16)]'
+                        : 'text-[#A89E8A] hover:text-[#F7F3E9] hover:bg-[#D4AF37]/[0.06] border border-transparent'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -940,23 +956,18 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="p-4 border-t border-white/[0.07] space-y-1.5">
+        <div className="p-4 border-t border-[#D4AF37]/16 space-y-1">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[#9BA3B0]">Motore H24</span>
+            <span className="text-[#A89E8A]">Motore H24</span>
             <span
-              className={`font-mono font-semibold inline-flex items-center gap-1.5 ${
-                state?.emergencyStop ? 'text-[#F87171]' : 'text-[#10B981]'
+              className={`font-mono font-semibold ${
+                state?.emergencyStop ? 'text-[#F87171]' : 'text-[#E8C55A]'
               }`}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  state?.emergencyStop ? 'bg-[#EF4444]' : 'bg-[#10B981]'
-                }`}
-              />
               {state?.emergencyStop ? 'STOP' : 'ATTIVO'}
             </span>
           </div>
-          <p className="text-[11px] text-[#6B7280] leading-snug">
+          <p className="text-[11px] text-[#7E735E] leading-snug">
             {state?.systemUptime?.totalWorkingMs
               ? `Tempo attivo: ${fmtDuration(state.systemUptime.totalWorkingMs)}`
               : 'Avvio in corso…'}
@@ -971,16 +982,16 @@ export default function App() {
             className="fixed inset-0 bg-black/75 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-[#07090D] border-r border-white/[0.1] h-full flex flex-col overflow-y-auto">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.08]">
-              <span className="font-display text-sm font-bold text-[#F2F4F7]">
-                Phantom <span className="text-[#E8CA64]">Hunter AI</span>
+          <aside className="relative w-72 max-w-[85vw] bg-[#090704] border-r border-[#D4AF37]/25 h-full flex flex-col overflow-y-auto">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-[#D4AF37]/18">
+              <span className="font-display text-sm font-extrabold gold-text-metal">
+                Phantom Hunter AI
               </span>
               <button
                 type="button"
                 aria-label="Chiudi menu"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 text-[#9BA3B0] hover:text-white"
+                className="p-1.5 text-[#A89E8A] hover:text-[#FFF0BE]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -988,7 +999,7 @@ export default function App() {
             <div className="p-3 space-y-4">
               {navGroups.map((group) => (
                 <div key={group} className="space-y-1">
-                  <p className="px-2.5 text-[10px] font-semibold tracking-wider text-[#6B7280] uppercase">
+                  <p className="px-2.5 text-[10px] font-semibold tracking-[0.14em] text-[#9E8B60]">
                     {group}
                   </p>
                   {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
@@ -1001,8 +1012,8 @@ export default function App() {
                         onClick={() => selectTab(item.id)}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-lg text-xs font-medium ${
                           active
-                            ? 'bg-[#D4AF37]/15 text-[#E8CA64] border border-[#D4AF37]/30'
-                            : 'text-[#C7CDD8] hover:bg-white/[0.04]'
+                            ? 'bg-gradient-to-r from-[#D4AF37]/20 to-transparent text-[#F7DC84] border border-[#D4AF37]/38'
+                            : 'text-[#CFC6B4] hover:bg-[#D4AF37]/[0.06]'
                         }`}
                       >
                         <Icon className="w-4 h-4 shrink-0" />
@@ -1020,19 +1031,19 @@ export default function App() {
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean Top Header */}
-        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-[#050608]/92 backdrop-blur-md border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-[#070503]/90 backdrop-blur-xl border-b border-[#D4AF37]/18 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="Apri menu sezioni"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 -ml-1.5 text-[#E8CA64] hover:text-white"
+              className="lg:hidden p-1.5 -ml-1.5 text-[#F4D77B] hover:text-[#FFF0BE]"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0 truncate text-xs sm:text-sm">
-              <span className="text-[#6B7280] hidden sm:inline">{currentNav.group} / </span>
-              <span className="font-display font-semibold text-[#F2F4F7]">{currentNav.label}</span>
+              <span className="text-[#9E8B60] hidden sm:inline">{currentNav.group} / </span>
+              <span className="font-display font-bold text-[#F7F3E9]">{currentNav.label}</span>
             </div>
           </div>
 
@@ -1043,7 +1054,7 @@ export default function App() {
                 ? selectTab('wallet')
                 : void handleConnectPhantom('operational')
             }
-            className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#D4AF37] text-[#050608] hover:bg-[#E8CA64] transition-colors whitespace-nowrap shrink-0"
+            className="btn-gold-extreme px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0"
           >
             {state?.operationalWallet.connectedAddress
               ? fmtAddr(state.operationalWallet.connectedAddress, 4, 4)
@@ -1061,13 +1072,13 @@ export default function App() {
           ) : (
             <>
               {/* Compact Workspace Toolbar */}
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-white/[0.07]">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-[#D4AF37]/16">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => void handleStartAllSystems()}
                     disabled={busyAction === 'start_all'}
-                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs font-bold bg-[#D4AF37] text-[#050608] hover:bg-[#E8CA64] transition-colors disabled:opacity-50"
+                    className="btn-gold-extreme flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 rounded-lg text-[11px] sm:text-xs font-extrabold tracking-tight disabled:opacity-50"
                   >
                     <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                     <span className="truncate">
@@ -1080,7 +1091,7 @@ export default function App() {
 
                 <div className="flex items-center justify-between sm:justify-end gap-2">
                   <div
-                    className="inline-flex items-center p-0.5 rounded-lg bg-[#0B0E13] border border-white/[0.08]"
+                    className="inline-flex items-center p-0.5 rounded-lg bg-[#0D0A06] border border-[#D4AF37]/20"
                     role="group"
                     aria-label="Modalità operativa"
                   >
@@ -1089,8 +1100,8 @@ export default function App() {
                       onClick={() => void handleSaveConfig({ mode: 'paper' })}
                       className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
                         state.riskConfig.mode === 'paper'
-                          ? 'bg-[#171C26] text-[#10B981]'
-                          : 'text-[#9BA3B0] hover:text-[#F2F4F7]'
+                          ? 'bg-[#D4AF37]/16 text-[#10B981]'
+                          : 'text-[#A89E8A] hover:text-[#F7F3E9]'
                       }`}
                     >
                       Paper
@@ -1337,7 +1348,7 @@ export default function App() {
         </main>
 
         {/* Quiet Desktop Footer */}
-        <footer className="hidden lg:block border-t border-white/[0.06] py-4 px-6 text-center text-xs text-[#6B7280]">
+        <footer className="hidden lg:block border-t border-[#D4AF37]/14 py-4 px-6 text-center text-xs text-[#8C7F64]">
           Phantom Hunter AI · Nessuna promessa di guadagni garantiti · I test live su Solana e Robinhood Chain comportano rischio operativo.
         </footer>
       </div>
@@ -1345,7 +1356,7 @@ export default function App() {
       {/* Compact Mobile Bottom Tab Bar (≤15% viewport height) */}
       <nav
         aria-label="Navigazione mobile rapida"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#07090D]/96 backdrop-blur-md border-t border-white/[0.1] pb-safe"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#080604]/96 backdrop-blur-xl border-t border-[#D4AF37]/25 pb-safe"
       >
         <div className="grid grid-cols-5">
           {MOBILE_TABS.map((item) => {
@@ -1357,7 +1368,7 @@ export default function App() {
                 type="button"
                 onClick={() => selectTab(item.id)}
                 className={`flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] transition-colors ${
-                  active ? 'text-[#E8CA64]' : 'text-[#7B8494]'
+                  active ? 'text-[#F4D77B]' : 'text-[#8C7F64]'
                 }`}
               >
                 <Icon className="w-4 h-4" />

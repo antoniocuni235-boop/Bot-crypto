@@ -101,10 +101,10 @@ export function OwnerDetailView({
     <div className="space-y-5">
       {/* Live Decision Banner: GO >= 10€ vs NO-GO (Non firmare niente) */}
       <section
-        className={`rounded-xl p-5 border flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 ${
+        className={`rounded-2xl p-5 border flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 ${
           isGo
             ? 'border-[#10B981]/50 bg-[#10B981]/10'
-            : 'border-[#F59E0B]/40 bg-[#F59E0B]/8'
+            : 'panel-elevated'
         }`}
       >
         <div className="space-y-1 max-w-3xl">
@@ -112,18 +112,18 @@ export function OwnerDetailView({
             {isGo ? (
               <CheckCircle2 className="w-5 h-5 text-[#10B981] shrink-0" />
             ) : (
-              <AlertTriangle className="w-5 h-5 text-[#F59E0B] shrink-0" />
+              <AlertTriangle className="w-5 h-5 text-[#F4D77B] shrink-0" />
             )}
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#F2F4F7]">
+            <h2 className="font-display text-base sm:text-lg font-extrabold gold-text-metal">
               Dettaglio padrone — {isGo ? `GO PRONTO (≥ €${cfg.minProfitEur})` : 'NO-GO: NON FIRMARE NIENTE'}
             </h2>
           </div>
-          <p className="text-xs text-[#E5E7EB] leading-relaxed">
+          <p className="text-xs text-[#E8DFC8] leading-relaxed">
             {scan
               ? scan.statusMessage
-              : 'Scansiona ora le pool live di Robinhood Chain (4663) per verificare se esiste uno spread netto ≥ €10 dopo slippage, fee DEX e gas.'}
+              : `Scansiona ora le pool live di Robinhood Chain (4663) per verificare se esiste uno spread netto ≥ €${cfg.minProfitEur} dopo slippage, fee DEX e gas.`}
           </p>
-          <p className="text-[11px] text-[#9BA3B0]">
+          <p className="text-[11px] text-[#A89B7E]">
             Rete: {cfg.chainName} (Chain ID {cfg.chainId}) · Monitoraggio H24:{' '}
             <strong className={cfg.autoMonitorEnabled !== false ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
               {cfg.autoMonitorEnabled !== false ? 'ATTIVO' : 'PAUSA'}
@@ -154,7 +154,7 @@ export function OwnerDetailView({
             type="button"
             onClick={onScanRobinhood}
             disabled={busyAction === 'owner_scan'}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold bg-[#D4AF37] text-[#07080A] hover:bg-[#E8CA64] transition-colors whitespace-nowrap disabled:opacity-50"
+            className="btn-gold-extreme inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold whitespace-nowrap disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'owner_scan' ? 'animate-spin' : ''}`} />
             {busyAction === 'owner_scan' ? 'Scansione pool…' : 'Scansiona pool Robinhood'}

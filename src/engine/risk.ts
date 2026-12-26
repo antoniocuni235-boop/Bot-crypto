@@ -26,9 +26,9 @@ export const DEFAULT_RISK_CONFIG: RiskConfig = {
   maxSlippageBps: 100,
   priorityFeeSol: 0.0001,
   dexFeePct: 0.25,
-  minLiquidityUsd: 30000,
-  minSafetyScore: 76,
-  minOpportunityScore: 68,
+  minLiquidityUsd: 15000,
+  minSafetyScore: 60,
+  minOpportunityScore: 52,
   maxConsecutiveApiErrors: 5,
   solEurRate: 145, // Fallback reference; refreshed from live API on server when reachable
   usdEurRate: 0.92,
@@ -176,9 +176,14 @@ export function evaluateTokenCandidate(
   const orderSizeEur = calculateSafeOrderSizeEur(ctx, analysis.safetyScore);
 
   const sellablePass = token.jupiter?.sellable === true || (token.jupiter?.sellable == null && token.sells1h >= 5);
-  const fallingKnifeBlocked = token.priceChange5m < -2.5 || token.priceChange1h < -5;
+  const aggressiveProfile = ctx.config.minSafetyScore <= 65;
+  const fallingKnifeBlocked = aggressiveProfile
+    ? token.priceChange5m < -5 || token.priceChange1h < -12
+    : token.priceChange5m < -2.5 || token.priceChange1h < -5;
   const fomoTopBlocked = token.priceChange5m > 35 || token.priceChange1h > 180;
-  const buyPressureOk = token.buys1h > token.sells1h && token.buys5m >= token.sells5m * 0.9 && token.sells1h >= 5;
+  const buyPressureOk = aggressiveProfile
+    ? token.buys1h >= token.sells1h * 0.7 && token.buys5m >= token.sells5m * 0.65 && token.sells1h >= 3
+    : token.buys1h > token.sells1h && token.buys5m >= token.sells5m * 0.9 && token.sells1h >= 5;
   const momentumQualityPass = !fallingKnifeBlocked && !fomoTopBlocked && buyPressureOk;
 
   const rugHardPass =

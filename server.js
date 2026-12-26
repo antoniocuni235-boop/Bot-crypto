@@ -1569,9 +1569,9 @@ var DEFAULT_RISK_CONFIG = {
   maxSlippageBps: 100,
   priorityFeeSol: 1e-4,
   dexFeePct: 0.25,
-  minLiquidityUsd: 3e4,
-  minSafetyScore: 76,
-  minOpportunityScore: 68,
+  minLiquidityUsd: 15e3,
+  minSafetyScore: 60,
+  minOpportunityScore: 52,
   maxConsecutiveApiErrors: 5,
   solEurRate: 145,
   // Fallback reference; refreshed from live API on server when reachable
@@ -1667,9 +1667,10 @@ function evaluateTokenCandidate(token, ctx) {
   const globalGate = checkGlobalRiskGates(ctx);
   const orderSizeEur = calculateSafeOrderSizeEur(ctx, analysis.safetyScore);
   const sellablePass = token.jupiter?.sellable === true || token.jupiter?.sellable == null && token.sells1h >= 5;
-  const fallingKnifeBlocked = token.priceChange5m < -2.5 || token.priceChange1h < -5;
+  const aggressiveProfile = ctx.config.minSafetyScore <= 65;
+  const fallingKnifeBlocked = aggressiveProfile ? token.priceChange5m < -5 || token.priceChange1h < -12 : token.priceChange5m < -2.5 || token.priceChange1h < -5;
   const fomoTopBlocked = token.priceChange5m > 35 || token.priceChange1h > 180;
-  const buyPressureOk = token.buys1h > token.sells1h && token.buys5m >= token.sells5m * 0.9 && token.sells1h >= 5;
+  const buyPressureOk = aggressiveProfile ? token.buys1h >= token.sells1h * 0.7 && token.buys5m >= token.sells5m * 0.65 && token.sells1h >= 3 : token.buys1h > token.sells1h && token.buys5m >= token.sells5m * 0.9 && token.sells1h >= 5;
   const momentumQualityPass = !fallingKnifeBlocked && !fomoTopBlocked && buyPressureOk;
   const rugHardPass = analysis.criticalRisks.length === 0 && token.onChain?.mintAuthorityRevoked !== false && token.onChain?.freezeAuthorityRevoked !== false && token.sells1h > 0 && !fallingKnifeBlocked;
   const liqPass = token.liquidityUsd >= ctx.config.minLiquidityUsd;
@@ -9248,9 +9249,9 @@ async function executeStartAllSystems() {
     trailingStopDistancePct: 7,
     liquidityDropExitPct: 18,
     maxSlippageBps: 100,
-    minLiquidityUsd: 3e4,
-    minSafetyScore: 76,
-    minOpportunityScore: 68,
+    minLiquidityUsd: Math.min(state.riskConfig.minLiquidityUsd || 15e3, 3e4),
+    minSafetyScore: Math.max(40, Math.min(state.riskConfig.minSafetyScore || 60, 95)),
+    minOpportunityScore: Math.max(30, Math.min(state.riskConfig.minOpportunityScore || 52, 95)),
     autoScannerEnabled: true,
     autoTradingEnabled: true,
     autoSignEnabled: true,

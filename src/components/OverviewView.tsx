@@ -88,16 +88,16 @@ export function OverviewView({
 
   return (
     <div className="space-y-6">
-      {/* Unified 1-Click Master Launch Strip */}
+      {/* Unified Extreme Gold Executive Vault Banner */}
       <section
         aria-label="Avvio rapido sistema completo"
-        className="panel-surface gold-hairline rounded-xl p-4 sm:p-5 space-y-4"
+        className="panel-elevated rounded-2xl p-5 sm:p-6 space-y-4"
       >
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-sm sm:text-base font-bold text-[#F2F4F7]">
-                Sistema Automatico 24/7 (1.000 IA + {aiCount} Strategist + Solana + Morpho)
+          <div className="space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight gold-text-metal">
+                Sistema Automatico 24/7 — 1.000 IA · {aiCount} Strategist · Solana · Morpho
               </h2>
               <span
                 className={`font-mono text-[11px] font-semibold ${
@@ -107,33 +107,37 @@ export function OverviewView({
                 {allRunning ? 'ATTIVO ANCHE SE CHIUDI PHANTOM' : 'PRONTO ALL’AVVIO'}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#9BA3B0]">
+            <div className="gold-divider" />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#C7B998]">
               <span>
                 Bot Solana:{' '}
                 <strong className={solBotRunning ? 'text-[#10B981]' : 'text-[#F59E0B]'}>
                   {solBotRunning ? `Attivo (${positions.length}/${riskConfig.maxOpenPositions})` : 'In pausa'}
                 </strong>
               </span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span aria-hidden="true" className="hidden sm:inline text-[#D4AF37]/45">·</span>
               <span>
-                Intelligenze:{' '}
-                <strong className="text-[#E8CA64]">
-                  {(state.aiCouncil?.quantum1000Summary?.totalSignals ?? 1000).toLocaleString('it-IT')} IA + {aiCount}
-                </strong>
+                Ordine min/max:{' '}
+                <strong className="font-mono text-[#F4D77B] tabular-nums">€{riskConfig.maxSingleBuyEur.toFixed(2)}</strong>
               </span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span aria-hidden="true" className="hidden sm:inline text-[#D4AF37]/45">·</span>
+              <span>
+                Soglia sicurezza:{' '}
+                <strong className="font-mono text-[#F4D77B] tabular-nums">{riskConfig.minSafetyScore}/100</strong>
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline text-[#D4AF37]/45">·</span>
               <span>
                 Ore lavorate:{' '}
                 <strong className="font-mono text-[#10B981] tabular-nums">{fmtDuration(workingMs)}</strong>
               </span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span aria-hidden="true" className="hidden sm:inline text-[#D4AF37]/45">·</span>
               <button
                 type="button"
                 onClick={onOpenOwner}
                 className="hover:underline text-left"
               >
                 Prestiti Morpho 0-Fee:{' '}
-                <strong className={flashScan?.status === 'GO' ? 'text-[#10B981]' : confirmedLoans.length > 0 ? 'text-[#10B981]' : 'text-[#E8CA64]'}>
+                <strong className={flashScan?.status === 'GO' ? 'text-[#10B981]' : confirmedLoans.length > 0 ? 'text-[#10B981]' : 'text-[#F4D77B]'}>
                   {flashScan?.status === 'GO'
                     ? `GO +€${flashScan.bestNetEur.toFixed(2)}`
                     : confirmedLoans.length > 0
@@ -141,7 +145,7 @@ export function OverviewView({
                     : `In attesa GO ≥€${ownerFlash?.config.minProfitEur ?? 0.5} (0 presi · €0 persi)`}
                 </strong>
               </button>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span aria-hidden="true" className="hidden sm:inline text-[#D4AF37]/45">·</span>
               <button
                 type="button"
                 onClick={autoSigner?.evmConfigured ? onOpenOwner : onOpenWallet}
@@ -156,7 +160,7 @@ export function OverviewView({
               </button>
               {autoSigner?.lastAutoSolTxHash && (
                 <>
-                  <span aria-hidden="true" className="hidden sm:inline">·</span>
+                  <span aria-hidden="true" className="hidden sm:inline text-[#D4AF37]/45">·</span>
                   <span className="font-mono text-[11px] text-[#10B981]">
                     Ultima auto-tx SOL: {fmtAddr(autoSigner.lastAutoSolTxHash, 5, 4)}
                   </span>
@@ -169,7 +173,7 @@ export function OverviewView({
             type="button"
             onClick={onStartAllSystems}
             disabled={busyAction === 'start_all'}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-[#D4AF37]/35 text-[#E8CA64] hover:bg-[#D4AF37]/10 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-[#D4AF37]/45 bg-[#D4AF37]/[0.08] text-[#F4D77B] hover:bg-[#D4AF37]/18 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <Rocket className="w-3.5 h-3.5" />
             {busyAction === 'start_all'
@@ -206,32 +210,32 @@ export function OverviewView({
         )}
       </section>
 
-      {/* Top 5 KPI Strip */}
+      {/* Top 5 KPI Strip — Extreme Gold */}
       <section aria-label="Riepilogo portafoglio" className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">
+        <div className="kpi-gold-card rounded-xl p-4">
+          <p className="text-xs text-[#A89B7E]">
             {hasRealWallet ? 'Saldo Phantom reale' : 'Equity Paper (demo)'}
           </p>
-          <p className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${hasRealWallet ? 'text-[#E8CA64]' : 'text-[#F2F4F7]'}`}>
+          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums gold-text-metal">
             {hasRealWallet ? fmtEur(realWalletTotalEur) : fmtEur(metrics.equityEur)}
           </p>
-          <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
+          <p className="mt-1 text-[11px] sm:text-xs text-[#8C7F64] tabular-nums">
             {hasRealWallet
               ? `${realSol.toFixed(4)} SOL · Spend. ${fmtEur(liveSpendableEur)}`
               : `Disp. ${fmtEur(metrics.cashEur)} · Inv. ${fmtEur(metrics.investedEur)}`}
           </p>
           {ethBalance != null && (
-            <p className="mt-0.5 text-[11px] text-[#9BA3B0] tabular-nums">
+            <p className="mt-0.5 text-[11px] text-[#A89B7E] tabular-nums">
               Gas Morpho ETH: {fmtEur(ethEurValue ?? 0)} ({hasEthGas ? 'ok' : 'basso'})
             </p>
           )}
         </div>
 
-        <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Prestiti Morpho reali</p>
+        <div className="kpi-gold-card rounded-xl p-4">
+          <p className="text-xs text-[#A89B7E]">Prestiti Morpho reali</p>
           <p
-            className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${
-              confirmedLoanProfitEur > 0 ? 'text-[#10B981]' : 'text-[#F2F4F7]'
+            className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
+              confirmedLoanProfitEur > 0 ? 'text-[#10B981]' : 'text-[#F7F3E9]'
             }`}
           >
             {fmtEur(confirmedLoanProfitEur, confirmedLoanProfitEur > 0)}
@@ -239,45 +243,45 @@ export function OverviewView({
           <button
             type="button"
             onClick={onOpenOwner}
-            className="mt-1 text-xs text-[#7B8494] hover:text-[#E8CA64] tabular-nums text-left"
+            className="mt-1 text-xs text-[#8C7F64] hover:text-[#F4D77B] tabular-nums text-left"
           >
             {confirmedLoans.length} presi
             {confirmedLoanVolumeUsdg > 0 ? ` · ${fmtUsdCompact(confirmedLoanVolumeUsdg)}` : ' · 0 perdite'}
           </button>
         </div>
 
-        <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Profitto bot Solana</p>
+        <div className="kpi-gold-card rounded-xl p-4">
+          <p className="text-xs text-[#A89B7E]">Profitto bot Solana</p>
           <p
-            className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${
+            className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
               netPositive ? 'text-[#10B981]' : 'text-[#EF4444]'
             }`}
           >
             {fmtEur(metrics.totalNetPnlEur, true)}
           </p>
-          <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
+          <p className="mt-1 text-xs text-[#8C7F64] tabular-nums">
             {closedTrades.length} chiuse ({metrics.winRatePct.toFixed(0)}% win) · {positions.length}/{riskConfig.maxOpenPositions} aperte
           </p>
         </div>
 
-        <div className="panel-surface rounded-xl p-4">
-          <p className="text-xs text-[#9BA3B0]">Ore di lavoro H24</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#10B981]">
+        <div className="kpi-gold-card rounded-xl p-4">
+          <p className="text-xs text-[#A89B7E]">Ore di lavoro H24</p>
+          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-[#10B981]">
             {fmtDuration(workingMs)}
           </p>
-          <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
+          <p className="mt-1 text-xs text-[#8C7F64] tabular-nums">
             {riskConfig.dailyLossLimitPct > 0
               ? `Stop giornaliero: ${metrics.dailyLossPct.toFixed(1)}% / ${riskConfig.dailyLossLimitPct}%`
               : 'Stop giornaliero: Disattivato'}
           </p>
         </div>
 
-        <div className="panel-surface rounded-xl p-4 col-span-2 lg:col-span-1">
-          <p className="text-xs text-[#9BA3B0]">Scanner 24/7</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#F2F4F7]">
+        <div className="kpi-gold-card rounded-xl p-4 col-span-2 lg:col-span-1">
+          <p className="text-xs text-[#A89B7E]">Scanner 24/7</p>
+          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-[#F7F3E9]">
             {stats.totalAnalyzed.toLocaleString('it-IT')}
           </p>
-          <p className="mt-1 text-xs text-[#7B8494] tabular-nums">
+          <p className="mt-1 text-xs text-[#8C7F64] tabular-nums">
             Approvati {stats.totalSelected} · Scartati {stats.totalRejected}
           </p>
         </div>
