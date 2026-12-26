@@ -100,9 +100,9 @@ export function computeAdaptiveOrderMaxEur(
   if (solBalance == null) return fallbackMax;
   const spendableSol = Math.max(0, solBalance - solGasReserve);
   const spendableEur = spendableSol * Math.max(solEurRate, 1);
-  if (spendableEur < 1.5) return fallbackMax;
+  if (spendableEur < 1.0) return fallbackMax;
   const tenPct = Math.round(spendableEur * 0.1 * 100) / 100;
-  return Math.max(2, Math.min(50, tenPct));
+  return Math.max(1, Math.min(50, tenPct));
 }
 
 export function calculateSafeOrderSizeEur(ctx: RiskCheckContext, safetyScore: number): number {
@@ -116,7 +116,9 @@ export function calculateSafeOrderSizeEur(ctx: RiskCheckContext, safetyScore: nu
   const drawdownThrottle = dailyLossPct >= 2 ? 0.5 : dailyLossPct >= 1 ? 0.75 : 1.0;
 
   const qualityFactor = safetyScore >= 85 ? 1.0 : safetyScore >= 78 ? 0.8 : 0.6;
-  const sized = Math.round(config.maxSingleBuyEur * qualityFactor * drawdownThrottle * 100) / 100;
+  const rawSized = Math.round(config.maxSingleBuyEur * qualityFactor * drawdownThrottle * 100) / 100;
+  // In explicit €1 micro-order mode, do not shrink below the €1 minimum gate when €1 is available.
+  const sized = config.maxSingleBuyEur <= 1.5 && hardCap >= 1 ? Math.max(1, rawSized) : rawSized;
   return Math.max(0, Math.min(sized, hardCap));
 }
 
@@ -135,7 +137,7 @@ export function checkGlobalRiskGates(ctx: RiskCheckContext): { allowed: boolean;
   if (ctx.openPositions.length >= ctx.config.maxOpenPositions) {
     reasons.push(`Limite posizioni aperte raggiunto (${ctx.openPositions.length}/${ctx.config.maxOpenPositions}).`);
   }
-  if (ctx.config.mode === 'paper' && ctx.cashEur < 1.5) {
+  if (ctx.config.mode === 'paper' && ctx.cashEur < 1.0) {
     reasons.push(`Capitale Paper disponibile insufficiente (€${ctx.cashEur.toFixed(2)}).`);
   }
   if (ctx.config.mode === 'live_assisted') {
@@ -145,7 +147,7 @@ export function checkGlobalRiskGates(ctx: RiskCheckContext): { allowed: boolean;
       reasons.push(`Riserva SOL gas protetta (${ctx.operationalSolBalance.toFixed(4)} ≤ ${ctx.config.solGasReserve} SOL).`);
     } else {
       const spendableEur = getLiveSpendableEur(ctx) ?? 0;
-      if (spendableEur < 1.5) {
+      if (spendableEur < 1.0) {
         reasons.push(`Capitale live spendibile insufficiente oltre la riserva gas (€${spendableEur.toFixed(2)}).`);
       }
     }

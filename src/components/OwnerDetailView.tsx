@@ -219,7 +219,7 @@ export function OwnerDetailView({
               onVerifyOwnerState({
                 ownerAddress: effectiveOwner || null,
                 contractAddress: effectiveContract || null,
-                minProfitEur: Number(minProfitInput) || 10,
+                minProfitEur: Number(minProfitInput) || 0.5,
                 autoSignEnabled: cfg.autoSignEnabled === false,
               })
             }
@@ -295,7 +295,7 @@ export function OwnerDetailView({
                   onVerifyOwnerState({
                     ownerAddress: effectiveOwner || null,
                     contractAddress: effectiveContract || null,
-                    minProfitEur: Number(minProfitInput) || 10,
+                    minProfitEur: Number(minProfitInput) || 0.5,
                   })
                 }
                 disabled={busyAction === 'owner_verify'}
@@ -307,7 +307,7 @@ export function OwnerDetailView({
                 type="button"
                 onClick={() => {
                   if (effectiveOwner) {
-                    onDeployContract(effectiveOwner, Number(minProfitInput) || 10);
+                    onDeployContract(effectiveOwner, Number(minProfitInput) || 0.5);
                   } else {
                     onConnectEvmPhantom();
                   }
@@ -360,8 +360,8 @@ export function OwnerDetailView({
               <dd className="flex items-center gap-1.5">
                 <input
                   type="number"
-                  min={1}
-                  step={1}
+                  min={0.5}
+                  step={0.5}
                   aria-label="Guard profitto minimo in euro"
                   value={minProfitInput}
                   onChange={(e) => setMinProfitInput(e.target.value)}
@@ -372,7 +372,7 @@ export function OwnerDetailView({
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
               <dt className="text-[#9BA3B0]">Restituzione obbligatoria</dt>
-              <dd className="font-medium text-[#10B981]">Revert se &lt; prestito + {minProfitInput || 10}€</dd>
+              <dd className="font-medium text-[#10B981]">Revert se &lt; prestito + {minProfitInput || 0.5}€</dd>
             </div>
           </dl>
         </article>

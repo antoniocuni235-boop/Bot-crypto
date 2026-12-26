@@ -838,7 +838,7 @@ async function runScanCycle(reason = 'auto'): Promise<{
     if (state.ownerFlash?.config.autoMonitorEnabled !== false) {
       try {
         const curCfg = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
-        const minProfit = curCfg.minProfitEur ?? 10;
+        const minProfit = curCfg.minProfitEur ?? 0.5;
         const scan = await scanRobinhoodChainArb(
           minProfit,
           state.riskConfig.usdEurRate,
@@ -1289,14 +1289,17 @@ async function executeStartAllSystems(): Promise<void> {
   );
   const solBalance = state.operationalWallet.solBalance ?? 0;
   const spendableSol = Math.max(0, solBalance - 0.05);
-  const adaptiveMax = hasRealSol
-    ? computeAdaptiveOrderMaxEur(solBalance, 0.05, state.riskConfig.solEurRate, 5)
-    : 5;
+  const fallbackMax = state.riskConfig.maxSingleBuyEur === 1 ? 1 : 5;
+  const adaptiveMax = state.riskConfig.maxSingleBuyEur === 1
+    ? 1
+    : hasRealSol
+    ? computeAdaptiveOrderMaxEur(solBalance, 0.05, state.riskConfig.solEurRate, fallbackMax)
+    : fallbackMax;
 
   state.riskConfig = {
     ...state.riskConfig,
     startingCapitalEur:
-      hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1.5
+      hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1.0
         ? round2(state.operationalWallet.solEurValue ?? 50)
         : state.riskConfig.startingCapitalEur,
     maxSingleBuyEur: adaptiveMax,
@@ -1338,7 +1341,7 @@ async function executeStartAllSystems(): Promise<void> {
   ) {
     const dep = await deployOwnerContractWithBotSigner({
       account: evmBotAccount,
-      minProfitEur: curOwner.minProfitEur ?? 10,
+      minProfitEur: curOwner.minProfitEur ?? 0.5,
       usdEurRate: state.riskConfig.usdEurRate,
       rpcUrl: curOwner.rpcUrl,
     });
@@ -1387,7 +1390,7 @@ function buildOneClickChecklist(): OneClickChecklistItem[] {
   const flash = state.ownerFlash?.scan;
   const evmEth = auto.evmBalanceEth ?? state.ownerFlash?.config.ethBalance ?? null;
   const hasSol = Boolean(state.operationalWallet.connectedAddress && state.operationalWallet.solBalance != null);
-  const minProfit = state.ownerFlash?.config.minProfitEur ?? 10;
+  const minProfit = state.ownerFlash?.config.minProfitEur ?? 0.5;
   const opps = buildProfitOpportunityEngine({
     evaluated: latestEvaluated,
     ownerFlash: state.ownerFlash,
@@ -1596,7 +1599,7 @@ app.get('/api/opportunities', (_req, res) => {
   });
   const morphoTiers = evaluateMorphoLiquidityTiers(
     state.ownerFlash?.scan ?? null,
-    state.ownerFlash?.config.minProfitEur ?? 10,
+    state.ownerFlash?.config.minProfitEur ?? 0.5,
     state.riskConfig.usdEurRate
   );
   res.json({ ok: true, opportunities, morphoTiers, updatedAt: Date.now() });
@@ -2107,7 +2110,7 @@ app.post('/api/owner/verify', async (req, res) => {
     res.status(400).json({ ok: false, error: 'Indirizzo contratto EVM (0x...) non valido.' });
     return;
   }
-  const minProfitEur = Number.isFinite(minProfitRaw) ? Math.max(1, Math.min(5000, minProfitRaw)) : cur.minProfitEur;
+  const minProfitEur = Number.isFinite(minProfitRaw) ? Math.max(0.5, Math.min(5000, minProfitRaw)) : cur.minProfitEur;
 
   const status = await readEvmOwnerStatus({
     ownerAddress: ownerRaw || null,
@@ -2163,7 +2166,7 @@ app.post('/api/owner/auto-deploy', async (_req, res) => {
   }
   const dep = await deployOwnerContractWithBotSigner({
     account: evmBotAccount,
-    minProfitEur: cur.minProfitEur ?? 10,
+    minProfitEur: cur.minProfitEur ?? 0.5,
     usdEurRate: state.riskConfig.usdEurRate,
     rpcUrl: cur.rpcUrl,
   });
@@ -2323,7 +2326,7 @@ app.post('/api/owner/prepare-flash-tx', async (req, res) => {
 
     const flashAmount = BigInt(Math.round(opp.optimalSizeUsdg)) * 1_000_000n;
     const minProfitUsdg = BigInt(
-      Math.max(10_000_000, Math.round((cur.minProfitEur / Math.max(state.riskConfig.usdEurRate, 0.5)) * 1e6))
+      Math.max(500_000, Math.round((cur.minProfitEur / Math.max(state.riskConfig.usdEurRate, 0.5)) * 1e6))
     );
     const router = cur.uniswapRouterAddress || ROBINHOOD_CHAIN_DEFAULTS.uniswapRouterAddress;
 

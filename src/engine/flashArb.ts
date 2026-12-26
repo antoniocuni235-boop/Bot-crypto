@@ -23,7 +23,7 @@ export const DEFAULT_OWNER_EVM_CONFIG: OwnerEvmConfig = {
   contractVerified: false,
   contractOwnerOnChain: null,
   ethBalance: null,
-  minProfitEur: 10,
+  minProfitEur: 0.5,
   autoMonitorEnabled: true,
   autoSignEnabled: true,
   lastCheckedAt: null,

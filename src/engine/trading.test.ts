@@ -20,11 +20,13 @@ import {
 } from './profitEngine';
 import { runAll100ProfitModules } from './v3';
 import {
+  DEFAULT_OWNER_EVM_CONFIG,
   ROBINHOOD_CHAIN_DEFAULTS,
   encodeExecuteFlashArbCalldata,
   encodeOwnerFlashDeployData,
   encodeUniswapExactInputSingle,
   evaluateCrossDexFlashArb,
+  simulateFlashLoanTradeAtSize,
 } from './flashArb';
 import { FLASH_ARB_BYTECODE } from './flashArbArtifact';
 import { evaluateAutoSellSignal, executePaperSell, openPaperPosition, refreshPositionMarket } from './positions';
@@ -1024,5 +1026,88 @@ test('V3.0 100 Profit Modules: exact M001-M100 distinct modules, real balance ba
   assert.equal(payload.master.decision, 'IDLE_NO_EDGE');
   assert.equal(payload.dailyReport.morphoConfirmedLoans, 0);
 });
+
+test('€1 micro-trade mode and €0.50 Morpho flash loan threshold keep safety guards intact', () => {
+  // €1.00 paper cash is now allowed; €0.99 is blocked
+  const oneEurCtx = {
+    config: { ...DEFAULT_RISK_CONFIG, maxSingleBuyEur: 1 },
+    cashEur: 1.0,
+    dayStartEquityEur: 1.0,
+    currentEquityEur: 1.0,
+    openPositions: [],
+    emergencyStop: false,
+    consecutiveApiErrors: 0,
+  };
+  assert.equal(checkGlobalRiskGates(oneEurCtx).allowed, true);
+  assert.equal(checkGlobalRiskGates({ ...oneEurCtx, cashEur: 0.99 }).allowed, false);
+
+  // Adaptive sizing allows €1.00 when spendable >= €1.00 (0.06 SOL @ €100, reserve 0.05 -> €1 spendable)
+  assert.equal(computeAdaptiveOrderMaxEur(0.06, 0.05, 100, 1), 1);
+
+  // Explicit €1.00 micro-order mode does not shrink to €0.80 (must stay >= €1.00 to pass step 8)
+  const sizedScore80 = calculateSafeOrderSizeEur({ ...oneEurCtx, cashEur: 10 }, 80);
+  assert.equal(sizedScore80, 1);
+
+  // Even under drawdown, €1.00 micro-order stays €1.00 when cash >= €1.00
+  const sizedDrawdown = calculateSafeOrderSizeEur({ ...oneEurCtx, cashEur: 10, dayStartEquityEur: 10, currentEquityEur: 9 }, 80);
+  assert.equal(sizedDrawdown, 1);
+
+  // Unsellable honeypot token must STILL be rejected even with €1 micro-trades
+  const baseHealthy = makeHealthyToken();
+  const honeypot = {
+    ...baseHealthy,
+    jupiter: {
+      ...baseHealthy.jupiter!,
+      sellable: false,
+      sellRouteAvailable: false,
+    },
+  };
+  assert.notEqual(evaluateTokenCandidate(honeypot, oneEurCtx).verdict, 'APPROVATO');
+
+  // Default Morpho minProfitEur is €0.50
+  assert.equal(DEFAULT_OWNER_EVM_CONFIG.minProfitEur, 0.5);
+
+  // Net profit €0.50+ qualifies GO; €0.20 or negative stays NO_GO
+  // At $1,000 on $1M pools: fees = 0.20%, impact = ~0.399% -> drag ≈ $5.99
+  const goSim = simulateFlashLoanTradeAtSize({
+    sizeUsdg: 1000,
+    buyPriceUsd: 1000,
+    sellPriceUsd: 1006.9, // net ≈ €0.82 -> GO (>= €0.50)
+    poolBuyLiqUsd: 1_000_000,
+    poolSellLiqUsd: 1_000_000,
+    gasCostEur: 0.02,
+    usdEurRate: 0.92,
+    minProfitEur: 0.5,
+  });
+  assert.ok(goSim.expectedNetEur >= 0.5, `expected >= 0.5, got ${goSim.expectedNetEur}`);
+  assert.equal(goSim.verdict, 'GO');
+
+  const smallSim = simulateFlashLoanTradeAtSize({
+    sizeUsdg: 1000,
+    buyPriceUsd: 1000,
+    sellPriceUsd: 1006.2, // positive net (≈ €0.17), below €0.50 threshold -> NO_GO
+    poolBuyLiqUsd: 1_000_000,
+    poolSellLiqUsd: 1_000_000,
+    gasCostEur: 0.02,
+    usdEurRate: 0.92,
+    minProfitEur: 0.5,
+  });
+  assert.ok(smallSim.expectedNetEur > 0 && smallSim.expectedNetEur < 0.5, `expected 0 < net < 0.5, got ${smallSim.expectedNetEur}`);
+  assert.equal(smallSim.verdict, 'NO_GO');
+
+  const lossSim = simulateFlashLoanTradeAtSize({
+    sizeUsdg: 1000,
+    buyPriceUsd: 1000,
+    sellPriceUsd: 1000.5,
+    poolBuyLiqUsd: 100_000,
+    poolSellLiqUsd: 100_000,
+    gasCostEur: 0.02,
+    usdEurRate: 0.92,
+    minProfitEur: 0.5,
+  });
+  assert.ok(lossSim.expectedNetEur < 0);
+  assert.equal(lossSim.verdict, 'NO_GO');
+});
+
 
 

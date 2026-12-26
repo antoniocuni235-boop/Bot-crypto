@@ -1606,9 +1606,9 @@ function computeAdaptiveOrderMaxEur(solBalance, solGasReserve, solEurRate, fallb
   if (solBalance == null) return fallbackMax;
   const spendableSol = Math.max(0, solBalance - solGasReserve);
   const spendableEur = spendableSol * Math.max(solEurRate, 1);
-  if (spendableEur < 1.5) return fallbackMax;
+  if (spendableEur < 1) return fallbackMax;
   const tenPct = Math.round(spendableEur * 0.1 * 100) / 100;
-  return Math.max(2, Math.min(50, tenPct));
+  return Math.max(1, Math.min(50, tenPct));
 }
 function calculateSafeOrderSizeEur(ctx, safetyScore) {
   const { config, cashEur } = ctx;
@@ -1619,7 +1619,8 @@ function calculateSafeOrderSizeEur(ctx, safetyScore) {
   const dailyLossPct = computeDailyLossPct(ctx.dayStartEquityEur, ctx.currentEquityEur);
   const drawdownThrottle = dailyLossPct >= 2 ? 0.5 : dailyLossPct >= 1 ? 0.75 : 1;
   const qualityFactor = safetyScore >= 85 ? 1 : safetyScore >= 78 ? 0.8 : 0.6;
-  const sized = Math.round(config.maxSingleBuyEur * qualityFactor * drawdownThrottle * 100) / 100;
+  const rawSized = Math.round(config.maxSingleBuyEur * qualityFactor * drawdownThrottle * 100) / 100;
+  const sized = config.maxSingleBuyEur <= 1.5 && hardCap >= 1 ? Math.max(1, rawSized) : rawSized;
   return Math.max(0, Math.min(sized, hardCap));
 }
 function checkGlobalRiskGates(ctx) {
@@ -1637,7 +1638,7 @@ function checkGlobalRiskGates(ctx) {
   if (ctx.openPositions.length >= ctx.config.maxOpenPositions) {
     reasons.push(`Limite posizioni aperte raggiunto (${ctx.openPositions.length}/${ctx.config.maxOpenPositions}).`);
   }
-  if (ctx.config.mode === "paper" && ctx.cashEur < 1.5) {
+  if (ctx.config.mode === "paper" && ctx.cashEur < 1) {
     reasons.push(`Capitale Paper disponibile insufficiente (\u20AC${ctx.cashEur.toFixed(2)}).`);
   }
   if (ctx.config.mode === "live_assisted") {
@@ -1647,7 +1648,7 @@ function checkGlobalRiskGates(ctx) {
       reasons.push(`Riserva SOL gas protetta (${ctx.operationalSolBalance.toFixed(4)} \u2264 ${ctx.config.solGasReserve} SOL).`);
     } else {
       const spendableEur = getLiveSpendableEur(ctx) ?? 0;
-      if (spendableEur < 1.5) {
+      if (spendableEur < 1) {
         reasons.push(`Capitale live spendibile insufficiente oltre la riserva gas (\u20AC${spendableEur.toFixed(2)}).`);
       }
     }
@@ -2334,8 +2335,8 @@ function buildAiCouncilReport(params) {
     division: "Flash Loans",
     status: scan ? "ATTIVO" : "IN_STUDIO",
     confidence: scan ? scan.status === "GO" ? 96 : 86 : 70,
-    finding: scan ? scan.status === "GO" ? `GO REALE TROVATO! Profitto stimato +\u20AC${scan.bestNetEur.toFixed(2)} \xB7 Prestiti confermati: ${confirmedLoans.length} (+\u20AC${confirmedLoanProfit.toFixed(2)}).` : `Morpho ${morphoLiqM ?? "\u2014"}M USDG verificati \xB7 ${confirmedLoans.length} prestiti confermati (+\u20AC${confirmedLoanProfit.toFixed(2)} reali) \xB7 attesa GO \u2265\u20AC${evmCfg?.minProfitEur ?? 10}.` : `Pronta a valutare i tier 1k\u201310M USDG (${confirmedLoans.length} conclusi).`,
-    profitIdea: scan?.status === "GO" ? `Prestito atomico 0-fee: rimborso garantito nella stessa transazione.` : `Non tentare 10M USDG su pool sottili: bloccare finch\xE9 il netto reale \xE8 \u2265\u20AC${evmCfg?.minProfitEur ?? 10}.`,
+    finding: scan ? scan.status === "GO" ? `GO REALE TROVATO! Profitto stimato +\u20AC${scan.bestNetEur.toFixed(2)} \xB7 Prestiti confermati: ${confirmedLoans.length} (+\u20AC${confirmedLoanProfit.toFixed(2)}).` : `Morpho ${morphoLiqM ?? "\u2014"}M USDG verificati \xB7 ${confirmedLoans.length} prestiti confermati (+\u20AC${confirmedLoanProfit.toFixed(2)} reali) \xB7 attesa GO \u2265\u20AC${evmCfg?.minProfitEur ?? 0.5}.` : `Pronta a valutare i tier 1k\u201310M USDG (${confirmedLoans.length} conclusi).`,
+    profitIdea: scan?.status === "GO" ? `Prestito atomico 0-fee: rimborso garantito nella stessa transazione.` : `Non tentare 10M USDG su pool sottili: bloccare finch\xE9 il netto reale \xE8 \u2265\u20AC${evmCfg?.minProfitEur ?? 0.5}.`,
     lastCheckNote: scan ? `Status ${scan.status} \xB7 \u20AC${scan.bestNetEur.toFixed(2)}` : "In attesa scan 4663",
     updatedAt: scan?.scannedAt ?? now
   };
@@ -2502,7 +2503,7 @@ var DEFAULT_OWNER_EVM_CONFIG = {
   contractVerified: false,
   contractOwnerOnChain: null,
   ethBalance: null,
-  minProfitEur: 10,
+  minProfitEur: 0.5,
   autoMonitorEnabled: true,
   autoSignEnabled: true,
   lastCheckedAt: null,
@@ -2735,7 +2736,7 @@ function formatTierLabel(usdg) {
   if (usdg >= 1e3) return `${usdg / 1e3}k USDG`;
   return `${usdg} USDG`;
 }
-function evaluateMorphoLiquidityTiers(scan, minProfitEur = 10, usdEurRate = 0.92) {
+function evaluateMorphoLiquidityTiers(scan, minProfitEur = 0.5, usdEurRate = 0.92) {
   const morphoLiq = scan?.morphoUsdgLiquidity ?? 0;
   const topOpp = scan?.opportunities?.[0] ?? null;
   const gasEur = scan?.estimatedTxGasEur ?? 0.02;
@@ -2841,7 +2842,7 @@ function buildProfitOpportunityEngine(params) {
     });
   }
   const scan = ownerFlash?.scan ?? null;
-  const minProfitEur = ownerFlash?.config.minProfitEur ?? 10;
+  const minProfitEur = ownerFlash?.config.minProfitEur ?? 0.5;
   if (scan && scan.opportunities.length > 0) {
     for (const opp of scan.opportunities.slice(0, 6)) {
       const gasEur = round23(opp.gasCostEur);
@@ -3899,7 +3900,7 @@ async function fetchRobinhoodGasPriceGwei(rpcUrl = ROBINHOOD_CHAIN_DEFAULTS.rpcU
     return null;
   }
 }
-async function scanRobinhoodChainArb(minProfitEur = 10, usdEurRate = 0.92, rpcUrl = ROBINHOOD_CHAIN_DEFAULTS.rpcUrl) {
+async function scanRobinhoodChainArb(minProfitEur = 0.5, usdEurRate = 0.92, rpcUrl = ROBINHOOD_CHAIN_DEFAULTS.rpcUrl) {
   const [morphoLiqRes, gasRes, usdgRes, wethRes, searchRes] = await Promise.allSettled([
     fetchMorphoUsdgLiquidity(rpcUrl),
     fetchRobinhoodGasPriceGwei(rpcUrl),
@@ -8064,7 +8065,7 @@ async function deployOwnerContractWithBotSigner(params) {
     const publicClient = createPublicClient({ chain, transport: http(rpcUrl) });
     const walletClient = createWalletClient({ account: params.account, chain, transport: http(rpcUrl) });
     const minProfitUsdg6 = BigInt(
-      Math.max(1e6, Math.round(params.minProfitEur / Math.max(params.usdEurRate, 0.5) * 1e6))
+      Math.max(5e5, Math.round(params.minProfitEur / Math.max(params.usdEurRate, 0.5) * 1e6))
     );
     const deployData = encodeOwnerFlashDeployData(
       FLASH_ARB_BYTECODE,
@@ -8104,7 +8105,7 @@ async function executeAutoFlashArb(params) {
     const intermediateToken = params.opportunity.tokenAddress.toLowerCase() === flashAsset.toLowerCase() ? params.opportunity.quoteAddress || ROBINHOOD_CHAIN_DEFAULTS.wethAddress : params.opportunity.tokenAddress;
     const flashAmount = BigInt(Math.round(params.opportunity.optimalSizeUsdg)) * 1000000n;
     const minProfitUsdg = BigInt(
-      Math.max(1e7, Math.round(params.minProfitEur / Math.max(params.usdEurRate, 0.5) * 1e6))
+      Math.max(5e5, Math.round(params.minProfitEur / Math.max(params.usdEurRate, 0.5) * 1e6))
     );
     const router = params.uniswapRouterAddress || ROBINHOOD_CHAIN_DEFAULTS.uniswapRouterAddress;
     const swapACalldata = encodeUniswapExactInputSingle({
@@ -8808,7 +8809,7 @@ async function runScanCycle(reason = "auto") {
     if (state.ownerFlash?.config.autoMonitorEnabled !== false) {
       try {
         const curCfg = state.ownerFlash?.config ?? { ...DEFAULT_OWNER_EVM_CONFIG };
-        const minProfit = curCfg.minProfitEur ?? 10;
+        const minProfit = curCfg.minProfitEur ?? 0.5;
         const scan = await scanRobinhoodChainArb(
           minProfit,
           state.riskConfig.usdEurRate,
@@ -9227,10 +9228,11 @@ async function executeStartAllSystems() {
   );
   const solBalance = state.operationalWallet.solBalance ?? 0;
   const spendableSol = Math.max(0, solBalance - 0.05);
-  const adaptiveMax = hasRealSol ? computeAdaptiveOrderMaxEur(solBalance, 0.05, state.riskConfig.solEurRate, 5) : 5;
+  const fallbackMax = state.riskConfig.maxSingleBuyEur === 1 ? 1 : 5;
+  const adaptiveMax = state.riskConfig.maxSingleBuyEur === 1 ? 1 : hasRealSol ? computeAdaptiveOrderMaxEur(solBalance, 0.05, state.riskConfig.solEurRate, fallbackMax) : fallbackMax;
   state.riskConfig = {
     ...state.riskConfig,
-    startingCapitalEur: hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1.5 ? round211(state.operationalWallet.solEurValue ?? 50) : state.riskConfig.startingCapitalEur,
+    startingCapitalEur: hasRealSol && (state.operationalWallet.solEurValue ?? 0) >= 1 ? round211(state.operationalWallet.solEurValue ?? 50) : state.riskConfig.startingCapitalEur,
     maxSingleBuyEur: adaptiveMax,
     maxOpenPositions: 20,
     solGasReserve: 0.05,
@@ -9263,7 +9265,7 @@ async function executeStartAllSystems() {
   if (evmBotAccount && !curOwner.contractAddress && (autoSignerMeta.evmBalanceEth ?? curOwner.ethBalance ?? 0) >= 5e-5) {
     const dep = await deployOwnerContractWithBotSigner({
       account: evmBotAccount,
-      minProfitEur: curOwner.minProfitEur ?? 10,
+      minProfitEur: curOwner.minProfitEur ?? 0.5,
       usdEurRate: state.riskConfig.usdEurRate,
       rpcUrl: curOwner.rpcUrl
     });
@@ -9307,7 +9309,7 @@ function buildOneClickChecklist() {
   const flash = state.ownerFlash?.scan;
   const evmEth = auto.evmBalanceEth ?? state.ownerFlash?.config.ethBalance ?? null;
   const hasSol = Boolean(state.operationalWallet.connectedAddress && state.operationalWallet.solBalance != null);
-  const minProfit = state.ownerFlash?.config.minProfitEur ?? 10;
+  const minProfit = state.ownerFlash?.config.minProfitEur ?? 0.5;
   const opps = buildProfitOpportunityEngine({
     evaluated: latestEvaluated,
     ownerFlash: state.ownerFlash,
@@ -9499,7 +9501,7 @@ app.get("/api/opportunities", (_req, res) => {
   });
   const morphoTiers = evaluateMorphoLiquidityTiers(
     state.ownerFlash?.scan ?? null,
-    state.ownerFlash?.config.minProfitEur ?? 10,
+    state.ownerFlash?.config.minProfitEur ?? 0.5,
     state.riskConfig.usdEurRate
   );
   res.json({ ok: true, opportunities, morphoTiers, updatedAt: Date.now() });
@@ -9978,7 +9980,7 @@ app.post("/api/owner/verify", async (req, res) => {
     res.status(400).json({ ok: false, error: "Indirizzo contratto EVM (0x...) non valido." });
     return;
   }
-  const minProfitEur = Number.isFinite(minProfitRaw) ? Math.max(1, Math.min(5e3, minProfitRaw)) : cur.minProfitEur;
+  const minProfitEur = Number.isFinite(minProfitRaw) ? Math.max(0.5, Math.min(5e3, minProfitRaw)) : cur.minProfitEur;
   const status = await readEvmOwnerStatus({
     ownerAddress: ownerRaw || null,
     contractAddress: contractRaw || null,
@@ -10030,7 +10032,7 @@ app.post("/api/owner/auto-deploy", async (_req, res) => {
   }
   const dep = await deployOwnerContractWithBotSigner({
     account: evmBotAccount,
-    minProfitEur: cur.minProfitEur ?? 10,
+    minProfitEur: cur.minProfitEur ?? 0.5,
     usdEurRate: state.riskConfig.usdEurRate,
     rpcUrl: cur.rpcUrl
   });
@@ -10171,7 +10173,7 @@ app.post("/api/owner/prepare-flash-tx", async (req, res) => {
     const intermediateToken = opp.tokenAddress.toLowerCase() === flashAsset.toLowerCase() ? opp.quoteAddress || ROBINHOOD_CHAIN_DEFAULTS.wethAddress : opp.tokenAddress;
     const flashAmount = BigInt(Math.round(opp.optimalSizeUsdg)) * 1000000n;
     const minProfitUsdg = BigInt(
-      Math.max(1e7, Math.round(cur.minProfitEur / Math.max(state.riskConfig.usdEurRate, 0.5) * 1e6))
+      Math.max(5e5, Math.round(cur.minProfitEur / Math.max(state.riskConfig.usdEurRate, 0.5) * 1e6))
     );
     const router = cur.uniswapRouterAddress || ROBINHOOD_CHAIN_DEFAULTS.uniswapRouterAddress;
     const swapACalldata = encodeUniswapExactInputSingle({

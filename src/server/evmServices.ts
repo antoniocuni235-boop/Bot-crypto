@@ -162,7 +162,7 @@ interface DsPair {
 }
 
 export async function scanRobinhoodChainArb(
-  minProfitEur = 10,
+  minProfitEur = 0.5,
   usdEurRate = 0.92,
   rpcUrl: string = ROBINHOOD_CHAIN_DEFAULTS.rpcUrl
 ): Promise<FlashArbScanReport> {

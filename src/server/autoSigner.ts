@@ -235,7 +235,7 @@ export async function deployOwnerContractWithBotSigner(params: {
     const walletClient = createWalletClient({ account: params.account, chain, transport: http(rpcUrl) });
 
     const minProfitUsdg6 = BigInt(
-      Math.max(1_000_000, Math.round((params.minProfitEur / Math.max(params.usdEurRate, 0.5)) * 1e6))
+      Math.max(500_000, Math.round((params.minProfitEur / Math.max(params.usdEurRate, 0.5)) * 1e6))
     );
     const deployData = encodeOwnerFlashDeployData(
       FLASH_ARB_BYTECODE,
@@ -294,7 +294,7 @@ export async function executeAutoFlashArb(params: {
 
     const flashAmount = BigInt(Math.round(params.opportunity.optimalSizeUsdg)) * 1_000_000n;
     const minProfitUsdg = BigInt(
-      Math.max(10_000_000, Math.round((params.minProfitEur / Math.max(params.usdEurRate, 0.5)) * 1e6))
+      Math.max(500_000, Math.round((params.minProfitEur / Math.max(params.usdEurRate, 0.5)) * 1e6))
     );
     const router = params.uniswapRouterAddress || ROBINHOOD_CHAIN_DEFAULTS.uniswapRouterAddress;
 

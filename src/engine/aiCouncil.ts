@@ -215,12 +215,12 @@ export function buildAiCouncilReport(params: {
     finding: scan
       ? scan.status === 'GO'
         ? `GO REALE TROVATO! Profitto stimato +€${scan.bestNetEur.toFixed(2)} · Prestiti confermati: ${confirmedLoans.length} (+€${confirmedLoanProfit.toFixed(2)}).`
-        : `Morpho ${morphoLiqM ?? '—'}M USDG verificati · ${confirmedLoans.length} prestiti confermati (+€${confirmedLoanProfit.toFixed(2)} reali) · attesa GO ≥€${evmCfg?.minProfitEur ?? 10}.`
+        : `Morpho ${morphoLiqM ?? '—'}M USDG verificati · ${confirmedLoans.length} prestiti confermati (+€${confirmedLoanProfit.toFixed(2)} reali) · attesa GO ≥€${evmCfg?.minProfitEur ?? 0.5}.`
       : `Pronta a valutare i tier 1k–10M USDG (${confirmedLoans.length} conclusi).`,
     profitIdea:
       scan?.status === 'GO'
         ? `Prestito atomico 0-fee: rimborso garantito nella stessa transazione.`
-        : `Non tentare 10M USDG su pool sottili: bloccare finché il netto reale è ≥€${evmCfg?.minProfitEur ?? 10}.`,
+        : `Non tentare 10M USDG su pool sottili: bloccare finché il netto reale è ≥€${evmCfg?.minProfitEur ?? 0.5}.`,
     lastCheckNote: scan ? `Status ${scan.status} · €${scan.bestNetEur.toFixed(2)}` : 'In attesa scan 4663',
     updatedAt: scan?.scannedAt ?? now,
   };

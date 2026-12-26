@@ -138,7 +138,7 @@ export function OverviewView({
                     ? `GO +€${flashScan.bestNetEur.toFixed(2)}`
                     : confirmedLoans.length > 0
                     ? `${confirmedLoans.length} presi · ${fmtEur(confirmedLoanProfitEur, true)}`
-                    : `In attesa GO ≥€${ownerFlash?.config.minProfitEur ?? 10} (0 presi · €0 persi)`}
+                    : `In attesa GO ≥€${ownerFlash?.config.minProfitEur ?? 0.5} (0 presi · €0 persi)`}
                 </strong>
               </button>
               <span aria-hidden="true" className="hidden sm:inline">·</span>

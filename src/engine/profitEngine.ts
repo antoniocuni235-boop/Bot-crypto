@@ -64,7 +64,7 @@ function formatTierLabel(usdg: number): string {
  */
 export function evaluateMorphoLiquidityTiers(
   scan: FlashArbScanReport | null | undefined,
-  minProfitEur = 10,
+  minProfitEur = 0.5,
   usdEurRate = 0.92
 ): MorphoTierCheck[] {
   const morphoLiq = scan?.morphoUsdgLiquidity ?? 0;
@@ -199,7 +199,7 @@ export function buildProfitOpportunityEngine(params: {
 
   // 2. Live Robinhood Chain Morpho Flash Loan & Cross-DEX Arbitrage Opportunities
   const scan = ownerFlash?.scan ?? null;
-  const minProfitEur = ownerFlash?.config.minProfitEur ?? 10;
+  const minProfitEur = ownerFlash?.config.minProfitEur ?? 0.5;
   if (scan && scan.opportunities.length > 0) {
     for (const opp of scan.opportunities.slice(0, 6)) {
       const gasEur = round2(opp.gasCostEur);
